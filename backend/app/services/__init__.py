@@ -1,1 +1,5 @@
-"""Application service package placeholder."""
+"""Services package."""
+
+from app.services.workspace_service import WorkspaceService
+
+__all__ = ["WorkspaceService"]
