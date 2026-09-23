@@ -1,1 +1,5 @@
-"""ORM model package placeholder."""
+"""ORM models package."""
+
+from app.models.workspace import WorkspaceModel
+
+__all__ = ["WorkspaceModel"]
