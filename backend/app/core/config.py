@@ -56,9 +56,7 @@ def get_settings() -> Settings:
     env_file_values = _load_env_file(DEFAULT_ENV_FILE)
 
     return Settings(
-        app_name=_get_env(
-            "APP_NAME", "Agentic AI Research Assistant", env_file_values
-        ),
+        app_name=_get_env("APP_NAME", "Agentic AI Research Assistant", env_file_values),
         app_env=_get_env("APP_ENV", "development", env_file_values),
         app_debug=_get_bool_env("APP_DEBUG", False, env_file_values),
         log_level=_get_env("LOG_LEVEL", "INFO", env_file_values).upper(),
