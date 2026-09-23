@@ -1,0 +1,17 @@
+{
+  "name": "agentic-ai-research-assistant",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "frontend:dev": "npm --prefix frontend run dev",
+    "frontend:build": "npm --prefix frontend run build",
+    "frontend:lint": "npm --prefix frontend run lint",
+    "frontend:format": "npm --prefix frontend run format",
+    "tauri:dev": "npm --prefix frontend run dev",
+    "verify:node": "node --version",
+    "verify:npm": "npm --version"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
