@@ -118,7 +118,13 @@ def test_replanner_updates_plan_and_preserves_completed_work():
     state["completed_tasks"] = [{"task_id": "task_1"}]
     state["agent_results"] = [{"result": "output"}]
     state["observations"] = [
-        {"unroutable_task": {"task_id": "task_2", "objective": "Original", "required_capabilities": ["cap"]}}
+        {
+            "unroutable_task": {
+                "task_id": "task_2",
+                "objective": "Original",
+                "required_capabilities": ["cap"],
+            }
+        }
     ]
 
     update = replanner.replan(state)

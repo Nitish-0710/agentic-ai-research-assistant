@@ -17,14 +17,6 @@ class Replanner:
         current_plan = dict(raw_plan) if isinstance(raw_plan, dict) else {}
         pending_tasks = list(state.get("pending_tasks", []))
         observations = list(state.get("observations", []))
-        evaluations = list(state.get("evaluations", []))
-
-        latest_eval = evaluations[-1] if evaluations else {}
-        unmet_criteria = (
-            latest_eval.get("unmet_criteria", [])
-            if isinstance(latest_eval, dict)
-            else []
-        )
 
         # Update plan versioning per TDD §34.6
         plan_version = current_plan.get("version", 1) + 1
