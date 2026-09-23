@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from app.platform.workspace.domain import Workspace, WorkspaceStatus
@@ -11,8 +14,10 @@ from app.platform.workspace.validation import (
     validate_workspace_name,
     validate_workspace_root,
 )
-from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.workspace import WorkspaceCreate
+
+if TYPE_CHECKING:
+    from app.repositories.workspace_repository import WorkspaceRepository
 
 
 class WorkspaceService:

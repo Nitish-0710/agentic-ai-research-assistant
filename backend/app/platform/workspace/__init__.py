@@ -12,7 +12,6 @@ from app.platform.workspace.validation import (
     validate_workspace_root,
 )
 from app.platform.workspace.workspace_service import WorkspaceService
-from app.repositories.workspace_repository import WorkspaceRepository
 
 __all__ = [
     "ControlledFileAccess",
@@ -21,7 +20,6 @@ __all__ = [
     "Workspace",
     "WorkspaceManager",
     "WorkspaceNotFoundError",
-    "WorkspaceRepository",
     "WorkspaceService",
     "WorkspaceStatus",
     "WorkspaceValidationError",

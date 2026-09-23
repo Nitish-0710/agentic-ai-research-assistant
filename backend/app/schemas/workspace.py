@@ -37,3 +37,9 @@ class WorkspaceRead(BaseModel):
     owner_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class WorkspaceListResponse(BaseModel):
+    """Schema for listing workspaces per TDD §57.2."""
+
+    items: list[WorkspaceRead]

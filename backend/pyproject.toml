@@ -34,7 +34,7 @@ src = ["app", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-per-file-ignores = { "app/api/routes/health.py" = ["B008"] }
+per-file-ignores = { "app/api/dependencies/workspace.py" = ["B008"], "app/api/routes/health.py" = ["B008"], "app/api/routes/workspaces.py" = ["B008"] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
