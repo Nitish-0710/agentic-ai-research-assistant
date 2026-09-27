@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from uuid import uuid4
 
 import pytest
 from app.platform.context_manager import (
@@ -12,6 +13,8 @@ from app.platform.context_manager import (
     ContextSelector,
     ProjectContextManager,
 )
+from app.platform.knowledge.domain import DocumentChunk
+from app.platform.knowledge.vector_store import ChromaVectorStore, KnowledgeIndexer
 
 # ============================================================================
 # 1. Data Contract Tests
@@ -385,3 +388,159 @@ def test_pcm_lifecycle_methods_validation():
 
     with pytest.raises(ValueError, match="workspace_id must be a non-empty string"):
         asyncio.run(pcm.remove_file("", "file.txt"))
+
+
+# ============================================================================
+# 6. PCM Retrieval Integration Tests
+# ============================================================================
+
+
+class DummyEmbeddingEngine:
+    """Deterministic dummy embedding engine for test isolation."""
+
+    def __init__(self, dim: int = 4) -> None:
+        self.dim = dim
+
+    async def embed(self, text: str) -> list[float]:
+        val = float(len(text) % 10) / 10.0
+        return [val] * self.dim
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        return [await self.embed(t) for t in texts]
+
+
+def test_pcm_semantic_document_retrieval(tmp_path):
+    """Verify PCM retrieves relevant document chunks and populates ContextPackage."""
+    store = ChromaVectorStore(persist_directory=tmp_path / "chroma_pcm")
+    engine = DummyEmbeddingEngine()
+    indexer = KnowledgeIndexer(vector_store=store, embedding_engine=engine)
+    pcm = ProjectContextManager(indexer=indexer, embedding_engine=engine)
+
+    ws_id = "ws-retrieval-1"
+    doc_id = uuid4()
+    chunk1 = DocumentChunk(
+        chunk_id=uuid4(),
+        document_id=doc_id,
+        workspace_id=ws_id,
+        chunk_index=0,
+        text="Quantum mechanics explores physical systems at atomic scales.",
+        word_count=8,
+        metadata={"file_name": "quantum.pdf", "file_path": "/docs/quantum.pdf", "page_number": 1},
+    )
+    chunk2 = DocumentChunk(
+        chunk_id=uuid4(),
+        document_id=doc_id,
+        workspace_id=ws_id,
+        chunk_index=1,
+        text="Superposition allows quantum states to coexist simultaneously.",
+        word_count=7,
+        metadata={"file_name": "quantum.pdf", "file_path": "/docs/quantum.pdf", "page_number": 2},
+    )
+
+    asyncio.run(indexer.index_chunks([chunk1, chunk2]))
+
+    req = ContextRequest(workspace_id=ws_id, query="quantum physics", max_results=5)
+    pkg = asyncio.run(pcm.get_context(req))
+
+    assert isinstance(pkg, ContextPackage)
+    assert len(pkg.documents) == 2
+    assert len(pkg.sources) == 2
+    assert pkg.metadata["workspace_id"] == ws_id
+    assert pkg.metadata["query"] == "quantum physics"
+
+    first_doc = pkg.documents[0]
+    assert "content" in first_doc
+    assert first_doc["metadata"]["file_name"] == "quantum.pdf"
+    assert first_doc["workspace_id"] == ws_id
+
+    first_source = pkg.sources[0]
+    assert first_source["document_id"] == str(doc_id)
+    assert first_source["file_name"] == "quantum.pdf"
+
+
+def test_pcm_retrieval_workspace_isolation(tmp_path):
+    """Verify PCM semantic retrieval strictly isolates documents by workspace_id."""
+    store = ChromaVectorStore(persist_directory=tmp_path / "chroma_pcm_iso")
+    engine = DummyEmbeddingEngine()
+    indexer = KnowledgeIndexer(vector_store=store, embedding_engine=engine)
+    pcm = ProjectContextManager(indexer=indexer, embedding_engine=engine)
+
+    chunk_ws1 = DocumentChunk(
+        chunk_id=uuid4(),
+        document_id=uuid4(),
+        workspace_id="ws-alpha",
+        chunk_index=0,
+        text="Alpha workspace document on machine learning models.",
+        word_count=7,
+    )
+    chunk_ws2 = DocumentChunk(
+        chunk_id=uuid4(),
+        document_id=uuid4(),
+        workspace_id="ws-beta",
+        chunk_index=0,
+        text="Beta workspace document on deep reinforcement learning.",
+        word_count=7,
+    )
+
+    asyncio.run(indexer.index_chunks([chunk_ws1, chunk_ws2]))
+
+    req_alpha = ContextRequest(workspace_id="ws-alpha", query="machine learning")
+    pkg_alpha = asyncio.run(pcm.get_context(req_alpha))
+
+    assert len(pkg_alpha.documents) == 1
+    assert pkg_alpha.documents[0]["workspace_id"] == "ws-alpha"
+    assert "Alpha workspace" in pkg_alpha.documents[0]["content"]
+
+    req_beta = ContextRequest(workspace_id="ws-beta", query="machine learning")
+    pkg_beta = asyncio.run(pcm.get_context(req_beta))
+
+    assert len(pkg_beta.documents) == 1
+    assert pkg_beta.documents[0]["workspace_id"] == "ws-beta"
+    assert "Beta workspace" in pkg_beta.documents[0]["content"]
+
+
+def test_pcm_empty_no_result_retrieval_safety(tmp_path):
+    """Verify empty/no-match document retrieval behaves safely without error."""
+    store = ChromaVectorStore(persist_directory=tmp_path / "chroma_pcm_empty")
+    engine = DummyEmbeddingEngine()
+    indexer = KnowledgeIndexer(vector_store=store, embedding_engine=engine)
+    pcm = ProjectContextManager(indexer=indexer, embedding_engine=engine)
+
+    req_unindexed = ContextRequest(workspace_id="ws-empty", query="anything")
+    pkg_unindexed = asyncio.run(pcm.get_context(req_unindexed))
+    assert pkg_unindexed.documents == []
+    assert pkg_unindexed.sources == []
+
+    req_blank_query = ContextRequest(workspace_id="ws-empty", query="   ")
+    pkg_blank = asyncio.run(pcm.get_context(req_blank_query))
+    assert pkg_blank.documents == []
+    assert pkg_blank.sources == []
+
+
+def test_pcm_cache_invalidation_for_retrieved_file(tmp_path):
+    """Verify cache invalidation works when a retrieved file path is updated."""
+    store = ChromaVectorStore(persist_directory=tmp_path / "chroma_pcm_cache")
+    engine = DummyEmbeddingEngine()
+    indexer = KnowledgeIndexer(vector_store=store, embedding_engine=engine)
+    pcm = ProjectContextManager(indexer=indexer, embedding_engine=engine)
+
+    ws_id = "ws-cache-test"
+    file_path = "/path/to/research_paper.pdf"
+    chunk = DocumentChunk(
+        chunk_id=uuid4(),
+        document_id=uuid4(),
+        workspace_id=ws_id,
+        chunk_index=0,
+        text="A detailed paper on neural networks.",
+        word_count=6,
+        metadata={"file_path": file_path, "file_name": "research_paper.pdf"},
+    )
+    asyncio.run(indexer.index_chunks([chunk]))
+
+    req = ContextRequest(workspace_id=ws_id, query="neural networks")
+    pkg1 = asyncio.run(pcm.get_context(req))
+    assert len(pkg1.documents) == 1
+    assert pcm.cache.get(req) is not None
+
+    asyncio.run(pcm.update_file(ws_id, file_path))
+    assert pcm.cache.get(req) is None

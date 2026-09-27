@@ -251,19 +251,24 @@ class ChromaVectorStore(VectorStore):
 
 
 class KnowledgeIndexer:
-    """Minimal indexing service that connects DocumentChunks + EmbeddingEngine + VectorStore.
+    """Indexing and retrieval service connecting DocumentChunks, EmbeddingEngine, and VectorStore.
 
-    Responsibility: accept chunks, generate embeddings, then delegate to the
-    VectorStore for persistence. Does NOT generate chunks itself.
+    Responsibility: accept chunks/queries, generate embeddings, and delegate to the
+    VectorStore for persistence and semantic retrieval.
     """
 
-    def __init__(self, vector_store: VectorStore) -> None:
+    def __init__(
+        self,
+        vector_store: VectorStore,
+        embedding_engine: Any | None = None,
+    ) -> None:
         self.vector_store = vector_store
+        self.embedding_engine = embedding_engine
 
     async def index_chunks(
         self,
         chunks: list[DocumentChunk],
-        embedding_engine: Any,
+        embedding_engine: Any | None = None,
     ) -> int:
         """Embed and index a list of DocumentChunks.
 
@@ -272,8 +277,12 @@ class KnowledgeIndexer:
         if not chunks:
             return 0
 
+        engine = embedding_engine or self.embedding_engine
+        if engine is None:
+            raise ValueError("Embedding engine must be provided to index_chunks or KnowledgeIndexer")
+
         texts = [c.text for c in chunks]
-        embeddings = await embedding_engine.embed_batch(texts)
+        embeddings = await engine.embed_batch(texts)
 
         self.vector_store.add_chunks(chunks, embeddings)
         return len(chunks)
@@ -282,11 +291,18 @@ class KnowledgeIndexer:
         self,
         query_text: str,
         workspace_id: UUID | str,
-        embedding_engine: Any,
+        embedding_engine: Any | None = None,
         top_k: int = 5,
     ) -> list[RetrievalResult]:
         """Embed a query string and perform semantic retrieval from the vector store."""
-        query_embedding = await embedding_engine.embed(query_text)
+        if not query_text or not query_text.strip():
+            return []
+
+        engine = embedding_engine or self.embedding_engine
+        if engine is None:
+            raise ValueError("Embedding engine must be provided to query or KnowledgeIndexer")
+
+        query_embedding = await engine.embed(query_text)
         if not query_embedding:
             return []
         return self.vector_store.query(

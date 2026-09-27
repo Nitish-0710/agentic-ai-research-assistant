@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import Any
+
 from app.platform.context_manager.cache import ContextCache
 from app.platform.context_manager.context_builder import ContextBuilder
 from app.platform.context_manager.context_selector import ContextSelector
 from app.platform.context_manager.contracts import ContextPackage, ContextRequest
+from app.platform.knowledge.vector_store import KnowledgeIndexer
 
 
 class ProjectContextManager:
@@ -17,10 +20,14 @@ class ProjectContextManager:
         cache: ContextCache | None = None,
         builder: ContextBuilder | None = None,
         selector: ContextSelector | None = None,
+        indexer: KnowledgeIndexer | None = None,
+        embedding_engine: Any | None = None,
     ) -> None:
         self.cache = cache or ContextCache()
         self.builder = builder or ContextBuilder()
         self.selector = selector or ContextSelector()
+        self.indexer = indexer
+        self.embedding_engine = embedding_engine
 
     async def get_context(self, request: ContextRequest) -> ContextPackage:
         """Retrieve contextual knowledge package for an agent task
@@ -34,13 +41,54 @@ class ProjectContextManager:
         if cached is not None:
             return cached
 
-        raw_package = self.builder.build_package(request)
+        documents: list[Any] = []
+        sources: list[Any] = []
+        file_paths: set[str] = set()
+
+        if self.indexer is not None and request.query and request.query.strip():
+            results = await self.indexer.query(
+                query_text=request.query,
+                workspace_id=request.workspace_id,
+                embedding_engine=self.embedding_engine,
+                top_k=request.max_results,
+            )
+            for res in results:
+                documents.append(res.to_dict() if hasattr(res, "to_dict") else res)
+
+                meta = getattr(res, "metadata", {}) or {}
+                doc_id = str(getattr(res, "document_id", ""))
+                chunk_id = str(getattr(res, "chunk_id", ""))
+                file_name = meta.get("file_name") or meta.get("source") or doc_id
+                file_path = meta.get("file_path") or meta.get("file_name")
+
+                if file_path and isinstance(file_path, str):
+                    file_paths.add(file_path)
+
+                sources.append(
+                    {
+                        "document_id": doc_id,
+                        "chunk_id": chunk_id,
+                        "workspace_id": request.workspace_id,
+                        "file_name": file_name,
+                        "page_number": meta.get("page_number"),
+                        "distance": getattr(res, "distance", None),
+                        "metadata": meta,
+                    }
+                )
+
+        raw_package = self.builder.build_package(
+            request=request,
+            documents=documents,
+            sources=sources,
+        )
         selected_package = self.selector.select_context(
             package=raw_package,
             required_sources=request.required_sources,
             max_results=request.max_results,
         )
-        self.cache.put(request, selected_package)
+        self.cache.put(
+            request, selected_package, file_paths=file_paths if file_paths else None
+        )
         return selected_package
 
     async def index_workspace(self, workspace_id: str) -> None:

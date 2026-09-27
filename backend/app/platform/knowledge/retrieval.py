@@ -21,3 +21,15 @@ class RetrievalResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     distance: float | None = None
     vector_id: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert retrieval result to a dictionary representation."""
+        return {
+            "chunk_id": str(self.chunk_id),
+            "document_id": str(self.document_id),
+            "workspace_id": str(self.workspace_id) if self.workspace_id is not None else None,
+            "content": self.content,
+            "metadata": dict(self.metadata),
+            "distance": self.distance,
+            "vector_id": self.vector_id,
+        }
