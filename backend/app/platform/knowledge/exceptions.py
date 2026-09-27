@@ -81,6 +81,18 @@ class EmbeddingError(KnowledgeError):
         )
 
 
+class VectorStoreError(KnowledgeError):
+    """Raised when a vector store operation (indexing, retrieval, deletion) fails."""
+
+    def __init__(self, message: str, details: object | None = None) -> None:
+        super().__init__(
+            code="VECTOR_STORE_ERROR",
+            message=message,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            details=details,
+        )
+
+
 class DocumentNotFoundError(KnowledgeError):
     """Raised when a requested document does not exist within the workspace."""
 

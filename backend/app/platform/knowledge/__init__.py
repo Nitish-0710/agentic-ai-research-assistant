@@ -1,7 +1,8 @@
 """Platform Knowledge package per TDD §4.1 and §39.
 
 Provides document discovery, ingestion metadata representation, document parsing,
-chunking, embedding abstractions, and knowledge foundation capabilities.
+chunking, embedding abstractions, vector store indexing, semantic retrieval,
+and knowledge foundation capabilities.
 """
 
 from app.platform.knowledge.chunker import DocumentChunker
@@ -25,11 +26,19 @@ from app.platform.knowledge.exceptions import (
     EmbeddingError,
     KnowledgeError,
     UnsupportedDocumentTypeError,
+    VectorStoreError,
 )
 from app.platform.knowledge.parser import DocumentParser
+from app.platform.knowledge.retrieval import RetrievalResult
+from app.platform.knowledge.vector_store import (
+    ChromaVectorStore,
+    KnowledgeIndexer,
+    VectorStore,
+)
 
 __all__ = [
     "ChunkingError",
+    "ChromaVectorStore",
     "DiscoveredDocument",
     "DocumentChunk",
     "DocumentChunker",
@@ -44,8 +53,12 @@ __all__ = [
     "EmbeddingEngine",
     "EmbeddingError",
     "KnowledgeError",
+    "KnowledgeIndexer",
     "NormalizedDocument",
+    "RetrievalResult",
     "SentenceTransformerEngine",
     "SupportedDocumentType",
     "UnsupportedDocumentTypeError",
+    "VectorStore",
+    "VectorStoreError",
 ]
