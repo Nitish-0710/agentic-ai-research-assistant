@@ -93,3 +93,24 @@ class NormalizedDocument:
     metadata: dict[str, Any] = field(default_factory=dict)
     parsing_status: DocumentParsingStatus = DocumentParsingStatus.PARSED
     parsed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class DocumentChunk:
+    """Represents a discrete text chunk extracted from a NormalizedDocument.
+
+    Preserves source traceability (document_id, workspace_id, page_number)
+    and offset metadata for downstream embedding and semantic retrieval.
+    """
+
+    chunk_id: UUID
+    document_id: UUID
+    workspace_id: UUID | str | None
+    text: str
+    chunk_index: int
+    page_number: int | None = None
+    start_char: int = 0
+    end_char: int = 0
+    word_count: int = 0
+    metadata: dict[str, Any] = field(default_factory=dict)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))

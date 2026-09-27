@@ -57,6 +57,30 @@ class DocumentParsingError(KnowledgeError):
         )
 
 
+class ChunkingError(KnowledgeError):
+    """Raised when document text chunking fails."""
+
+    def __init__(self, message: str, details: object | None = None) -> None:
+        super().__init__(
+            code="CHUNKING_ERROR",
+            message=message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            details=details,
+        )
+
+
+class EmbeddingError(KnowledgeError):
+    """Raised when text vector embedding generation fails."""
+
+    def __init__(self, message: str, details: object | None = None) -> None:
+        super().__init__(
+            code="EMBEDDING_ERROR",
+            message=message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            details=details,
+        )
+
+
 class DocumentNotFoundError(KnowledgeError):
     """Raised when a requested document does not exist within the workspace."""
 
