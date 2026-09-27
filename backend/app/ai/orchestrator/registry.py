@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from app.ai.agents.base_agent import BaseAgent
 from app.ai.agents.contracts import AgentDefinition, AgentStatus
+
+if TYPE_CHECKING:
+    from app.ai.llm.service import LLMService
+    from app.ai.tools.registry import ToolRegistry
 
 
 class AgentRegistry:
@@ -27,6 +33,24 @@ class AgentRegistry:
             raise TypeError(
                 "Agent must be an instance of BaseAgent or AgentDefinition."
             )
+
+    def register_research_agents(
+        self,
+        llm_service: LLMService | None = None,
+        tool_registry: ToolRegistry | None = None,
+    ) -> None:
+        """Register instances of all four Phase 5 knowledge research agents."""
+        from app.ai.agents.literature_review import LiteratureReviewAgent
+        from app.ai.agents.literature_search import LiteratureSearchAgent
+        from app.ai.agents.paper_analysis import PaperAnalysisAgent
+        from app.ai.agents.research_gap import ResearchGapAgent
+
+        self.register(
+            LiteratureSearchAgent(llm_service=llm_service, tool_registry=tool_registry)
+        )
+        self.register(PaperAnalysisAgent(llm_service=llm_service))
+        self.register(LiteratureReviewAgent(llm_service=llm_service))
+        self.register(ResearchGapAgent(llm_service=llm_service))
 
     def unregister(self, agent_id: str) -> bool:
         """Unregister an agent by ID. Returns True if removed, False otherwise."""
@@ -74,3 +98,12 @@ class AgentRegistry:
             for agent in self.get_available_agents()
             if all(cap in agent.capabilities for cap in required_capabilities)
         ]
+
+
+def register_research_agents(
+    registry: AgentRegistry,
+    llm_service: Any | None = None,
+    tool_registry: Any | None = None,
+) -> None:
+    """Register instances of all four Phase 5 knowledge research agents into registry."""
+    registry.register_research_agents(llm_service=llm_service, tool_registry=tool_registry)
