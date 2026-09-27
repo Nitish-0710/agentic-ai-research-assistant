@@ -45,6 +45,18 @@ class DocumentIngestionError(KnowledgeError):
         )
 
 
+class DocumentParsingError(KnowledgeError):
+    """Raised when document parsing or extraction fails."""
+
+    def __init__(self, message: str, details: object | None = None) -> None:
+        super().__init__(
+            code="DOCUMENT_PARSING_ERROR",
+            message=message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            details=details,
+        )
+
+
 class DocumentNotFoundError(KnowledgeError):
     """Raised when a requested document does not exist within the workspace."""
 
