@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+from typing import TYPE_CHECKING
+
 from app.ai.agents.contracts import (
     AgentDefinition,
     AgentRequest,
@@ -9,12 +11,20 @@ from app.ai.agents.contracts import (
     AgentStatus,
 )
 
+if TYPE_CHECKING:
+    from app.ai.llm.service import LLMService
+
 
 class BaseAgent(ABC):
     """Common abstract base class for all specialized agents per TDD §25.2."""
 
-    def __init__(self, definition: AgentDefinition) -> None:
+    def __init__(
+        self,
+        definition: AgentDefinition,
+        llm_service: LLMService | None = None,
+    ) -> None:
         self.definition = definition
+        self.llm_service = llm_service
 
     @property
     def agent_id(self) -> str:

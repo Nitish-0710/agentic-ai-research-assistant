@@ -49,6 +49,9 @@ class Settings:
     openai_api_key: str
     anthropic_api_key: str
     semantic_scholar_api_key: str
+    default_llm_provider: str
+    default_llm_model: str
+    llm_temperature: float
 
 
 @lru_cache
@@ -79,4 +82,11 @@ def get_settings() -> Settings:
         semantic_scholar_api_key=_get_env(
             "SEMANTIC_SCHOLAR_API_KEY", "", env_file_values
         ),
+        default_llm_provider=_get_env(
+            "DEFAULT_LLM_PROVIDER", "openai", env_file_values
+        ),
+        default_llm_model=_get_env(
+            "DEFAULT_LLM_MODEL", "gpt-4o-mini", env_file_values
+        ),
+        llm_temperature=float(_get_env("LLM_TEMPERATURE", "0.0", env_file_values)),
     )
