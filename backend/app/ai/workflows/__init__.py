@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from app.ai.workflows.checkpoints import WorkflowCheckpoint, WorkflowCheckpointer
+from app.ai.workflows.context_adapter import (
+    transform_agent_responses_to_context_package,
+    update_workflow_research_context,
+)
 from app.ai.workflows.execution import WorkflowExecutionEngine
 from app.ai.workflows.graph import (
     AGENT_EXECUTION_NODE,
@@ -31,4 +35,6 @@ __all__ = [
     "create_initial_workflow_state",
     "create_workflow_graph",
     "route_evaluation",
+    "transform_agent_responses_to_context_package",
+    "update_workflow_research_context",
 ]
