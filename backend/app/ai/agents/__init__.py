@@ -8,6 +8,7 @@ from app.ai.agents.contracts import (
     AgentStatus,
     ExecutionStatus,
 )
+from app.ai.agents.citation import CitationAgent
 from app.ai.agents.literature_review import LiteratureReviewAgent
 from app.ai.agents.literature_search import LiteratureSearchAgent
 from app.ai.agents.outline import OutlineAgent
@@ -21,6 +22,7 @@ __all__ = [
     "AgentResponse",
     "AgentStatus",
     "BaseAgent",
+    "CitationAgent",
     "ExecutionStatus",
     "LiteratureReviewAgent",
     "LiteratureSearchAgent",

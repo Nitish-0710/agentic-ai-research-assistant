@@ -40,6 +40,7 @@ class AgentRegistry:
         tool_registry: ToolRegistry | None = None,
     ) -> None:
         """Register instances of research, outline, and writing specialized agents."""
+        from app.ai.agents.citation import CitationAgent
         from app.ai.agents.literature_review import LiteratureReviewAgent
         from app.ai.agents.literature_search import LiteratureSearchAgent
         from app.ai.agents.outline import OutlineAgent
@@ -55,6 +56,7 @@ class AgentRegistry:
         self.register(ResearchGapAgent(llm_service=llm_service))
         self.register(OutlineAgent(llm_service=llm_service))
         self.register(WritingAgent(llm_service=llm_service))
+        self.register(CitationAgent(llm_service=llm_service))
 
     def unregister(self, agent_id: str) -> bool:
         """Unregister an agent by ID. Returns True if removed, False otherwise."""
