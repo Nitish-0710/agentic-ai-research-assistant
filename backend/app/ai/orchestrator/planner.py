@@ -13,6 +13,12 @@ class Planner:
 
         per TDD §22.1 and §22.4.
         """
+        # If pending_tasks are already populated (e.g., pre-planned by caller or
+        # set prior to workflow execution), preserve them and advance to RUNNING
+        # without overwriting the task queue.
+        if state.get("pending_tasks"):
+            return {"status": WorkflowStatus.RUNNING}
+
         status = state.get("status", WorkflowStatus.PENDING)
 
         # If already planned or running, return current status without mutating plan

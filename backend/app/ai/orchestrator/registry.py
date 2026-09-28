@@ -53,6 +53,7 @@ class AgentRegistry:
         self.register(PaperAnalysisAgent(llm_service=llm_service))
         self.register(LiteratureReviewAgent(llm_service=llm_service))
         self.register(ResearchGapAgent(llm_service=llm_service))
+        self.register(OutlineAgent(llm_service=llm_service))
         self.register(WritingAgent(llm_service=llm_service))
 
     def unregister(self, agent_id: str) -> bool:
