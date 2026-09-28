@@ -9,6 +9,8 @@ from app.ai.agents.contracts import (
     ExecutionStatus,
 )
 from app.ai.agents.citation import CitationAgent
+from app.ai.agents.conference import ConferenceAgent
+from app.ai.agents.journal import JournalAgent
 from app.ai.agents.literature_review import LiteratureReviewAgent
 from app.ai.agents.literature_search import LiteratureSearchAgent
 from app.ai.agents.outline import OutlineAgent
@@ -23,7 +25,9 @@ __all__ = [
     "AgentStatus",
     "BaseAgent",
     "CitationAgent",
+    "ConferenceAgent",
     "ExecutionStatus",
+    "JournalAgent",
     "LiteratureReviewAgent",
     "LiteratureSearchAgent",
     "OutlineAgent",
