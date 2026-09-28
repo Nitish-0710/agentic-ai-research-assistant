@@ -39,12 +39,13 @@ class AgentRegistry:
         llm_service: LLMService | None = None,
         tool_registry: ToolRegistry | None = None,
     ) -> None:
-        """Register instances of all four Phase 5 knowledge research agents."""
+        """Register instances of research, outline, and writing specialized agents."""
         from app.ai.agents.literature_review import LiteratureReviewAgent
         from app.ai.agents.literature_search import LiteratureSearchAgent
         from app.ai.agents.outline import OutlineAgent
         from app.ai.agents.paper_analysis import PaperAnalysisAgent
         from app.ai.agents.research_gap import ResearchGapAgent
+        from app.ai.agents.writing import WritingAgent
 
         self.register(
             LiteratureSearchAgent(llm_service=llm_service, tool_registry=tool_registry)
@@ -52,6 +53,7 @@ class AgentRegistry:
         self.register(PaperAnalysisAgent(llm_service=llm_service))
         self.register(LiteratureReviewAgent(llm_service=llm_service))
         self.register(ResearchGapAgent(llm_service=llm_service))
+        self.register(WritingAgent(llm_service=llm_service))
 
     def unregister(self, agent_id: str) -> bool:
         """Unregister an agent by ID. Returns True if removed, False otherwise."""
