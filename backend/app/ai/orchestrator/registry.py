@@ -48,6 +48,7 @@ class AgentRegistry:
         from app.ai.agents.outline import OutlineAgent
         from app.ai.agents.paper_analysis import PaperAnalysisAgent
         from app.ai.agents.research_gap import ResearchGapAgent
+        from app.ai.agents.reviewer import ReviewerAgent
         from app.ai.agents.writing import WritingAgent
 
         self.register(
@@ -61,6 +62,7 @@ class AgentRegistry:
         self.register(CitationAgent(llm_service=llm_service))
         self.register(ConferenceAgent(llm_service=llm_service))
         self.register(JournalAgent(llm_service=llm_service))
+        self.register(ReviewerAgent(llm_service=llm_service))
 
     def unregister(self, agent_id: str) -> bool:
         """Unregister an agent by ID. Returns True if removed, False otherwise."""
