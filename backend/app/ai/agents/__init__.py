@@ -16,6 +16,7 @@ from app.ai.agents.literature_search import LiteratureSearchAgent
 from app.ai.agents.outline import OutlineAgent
 from app.ai.agents.paper_analysis import PaperAnalysisAgent
 from app.ai.agents.research_gap import ResearchGapAgent
+from app.ai.agents.reviewer import ReviewerAgent
 from app.ai.agents.writing import WritingAgent
 
 __all__ = [
@@ -33,5 +34,6 @@ __all__ = [
     "OutlineAgent",
     "PaperAnalysisAgent",
     "ResearchGapAgent",
+    "ReviewerAgent",
     "WritingAgent",
 ]
