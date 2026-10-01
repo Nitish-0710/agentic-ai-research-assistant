@@ -318,7 +318,9 @@ def test_specialized_agent_failure_propagation(setup_orchestration_env):
     assert resp.status == ExecutionStatus.FAILED
     assert "requires paper text or context" in resp.error
 
-    # Evaluator processes the resulting workflow state
+    # Evaluator processes the resulting workflow state.
+    # A failed agent execution must not be treated as successful goal completion.
     eval_update = evaluator.evaluate(state)
     assert len(eval_update["evaluations"]) == 1
-    assert eval_update["evaluations"][0]["goal_completed"] is True
+    assert eval_update["evaluations"][0]["goal_completed"] is False
+    assert eval_update["evaluations"][0]["requires_replanning"] is True

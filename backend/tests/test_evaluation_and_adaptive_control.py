@@ -182,3 +182,103 @@ def test_adaptive_workflow_end_to_end(registry: AgentRegistry):
     assert len(final_state["agent_results"]) >= 1
     assert len(final_state["evaluations"]) >= 1
     assert final_state["evaluations"][-1]["goal_completed"] is True
+
+
+def test_evaluator_pending_tasks_prevent_premature_completion():
+    """Verify that pending tasks keep the workflow in EVALUATING state and prevent premature goal completion."""
+    evaluator = Evaluator()
+    state = create_initial_workflow_state(
+        workflow_id="wf_eval_pending",
+        goal="Full Research Goal",
+        success_criteria=["Find key papers", "Draft manuscript"],
+    )
+    state["completed_tasks"] = [{"task_id": "task_1", "objective": "Find key papers"}]
+    state["pending_tasks"] = [{"task_id": "task_2", "objective": "Draft manuscript"}]
+    state["agent_results"] = [
+        AgentResponse(
+            execution_id="exec_1",
+            agent_id="adaptive_agent",
+            status=ExecutionStatus.COMPLETED,
+            result={"summary": "Found Find key papers"},
+        )
+    ]
+
+    update = evaluator.evaluate(state)
+    assert update["status"] == WorkflowStatus.EVALUATING
+    eval_rec = update["evaluations"][0]
+    assert eval_rec["goal_completed"] is False
+    assert eval_rec["requires_replanning"] is False
+
+
+def test_evaluator_unmet_criteria_triggers_replanning_when_no_pending_tasks():
+    """Verify that if all tasks are processed but success criteria remain unmet, replanning is triggered."""
+    evaluator = Evaluator()
+    state = create_initial_workflow_state(
+        workflow_id="wf_eval_unmet",
+        goal="Full Research Goal",
+        success_criteria=["Unmet Specific Criterion XYZ"],
+    )
+    state["completed_tasks"] = [{"task_id": "task_1", "objective": "Find key papers"}]
+    state["pending_tasks"] = []
+    state["agent_results"] = [
+        AgentResponse(
+            execution_id="exec_1",
+            agent_id="adaptive_agent",
+            status=ExecutionStatus.COMPLETED,
+            result={"summary": "Found generic information"},
+        )
+    ]
+
+    update = evaluator.evaluate(state)
+    assert update["status"] == WorkflowStatus.REPLANNING
+    eval_rec = update["evaluations"][0]
+    assert eval_rec["goal_completed"] is False
+    assert eval_rec["requires_replanning"] is True
+    assert "Unmet Specific Criterion XYZ" in eval_rec["unmet_criteria"]
+
+def test_evaluator_does_not_treat_completed_task_as_goal_evidence():
+    """Verify that a completed task alone does not satisfy its matching criterion."""
+    evaluator = Evaluator()
+    state = create_initial_workflow_state(
+        workflow_id="wf_eval_no_task_shortcut",
+        goal="Research AI trends",
+        success_criteria=["Find key papers"],
+    )
+    state["completed_tasks"] = [
+        {"task_id": "task_1", "objective": "Find key papers"}
+    ]
+    state["pending_tasks"] = []
+    state["agent_results"] = [
+        AgentResponse(
+            execution_id="exec_1",
+            agent_id="adaptive_agent",
+            status=ExecutionStatus.COMPLETED,
+            result={"summary": "No relevant papers were found."},
+        )
+    ]
+
+    update = evaluator.evaluate(state)
+    eval_rec = update["evaluations"][0]
+
+    assert update["status"] == WorkflowStatus.REPLANNING
+    assert eval_rec["goal_completed"] is False
+    assert eval_rec["requires_replanning"] is True
+    assert "Find key papers" in eval_rec["unmet_criteria"]
+
+def test_evaluator_record_structure():
+    """Verify that the evaluation record contains all standard keys per Phase 9.3 requirements."""
+    evaluator = Evaluator()
+    state = create_initial_workflow_state(
+        workflow_id="wf_eval_struct",
+        goal="Structure check",
+        success_criteria=["Criteria 1"],
+    )
+    update = evaluator.evaluate(state)
+    eval_rec = update["evaluations"][0]
+    assert "goal_completed" in eval_rec
+    assert "requires_replanning" in eval_rec
+    assert "completed_criteria" in eval_rec
+    assert "unmet_criteria" in eval_rec
+    assert "observations" in eval_rec
+    assert "recommendations" in eval_rec
+
