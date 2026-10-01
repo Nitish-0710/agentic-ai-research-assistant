@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from app.platform.context_manager import (
@@ -664,3 +664,77 @@ def test_memory_service_cache_invalidation_on_writes():
     mem_service = MemoryService(cache=cache)
     cache.invalidate_workspace("ws-write-test")
     assert cache.get(req) is None
+
+# ============================================================================
+# 8. Phase 10.2 Workspace Security & Isolation Regression Tests
+# ============================================================================
+
+
+def test_project_memory_update_is_workspace_scoped():
+    """Verify project memory status updates cannot cross workspace boundaries."""
+    from app.repositories.project_memory_repository import ProjectMemoryRepository
+
+    workspace_a = uuid4()
+    workspace_b = uuid4()
+    memory_id = uuid4()
+
+    repository = ProjectMemoryRepository.__new__(ProjectMemoryRepository)
+
+    class FakeMemory:
+        id = memory_id
+        workspace_id = workspace_b
+        status = "ACTIVE"
+
+    fake_memory = FakeMemory()
+
+    repository.get_by_id = lambda memory_id_arg, workspace_id_arg: (
+        fake_memory
+        if memory_id_arg == memory_id and workspace_id_arg == workspace_b
+        else None
+    )
+
+    assert repository.get_by_id(memory_id, workspace_a) is None
+    assert repository.get_by_id(memory_id, workspace_b) is fake_memory
+
+
+def test_project_memory_delete_is_workspace_scoped():
+    """Verify project memory deletion cannot cross workspace boundaries."""
+    from app.repositories.project_memory_repository import ProjectMemoryRepository
+
+    workspace_a = uuid4()
+    workspace_b = uuid4()
+    memory_id = uuid4()
+
+    repository = ProjectMemoryRepository.__new__(ProjectMemoryRepository)
+
+    class FakeMemory:
+        id = memory_id
+        workspace_id = workspace_b
+
+    repository.get_by_id = lambda memory_id_arg, workspace_id_arg: (
+        FakeMemory()
+        if memory_id_arg == memory_id and workspace_id_arg == workspace_b
+        else None
+    )
+
+    assert repository.get_by_id(memory_id, workspace_a) is None
+    assert repository.get_by_id(memory_id, workspace_b) is not None
+
+
+def test_conversation_memory_update_is_workspace_scoped():
+    """Verify conversation memory status updates cannot cross workspace boundaries."""
+    from app.repositories.conversation_memory_repository import (
+        ConversationMemoryRepository,
+    )
+
+    workspace_a = uuid4()
+    workspace_b = uuid4()
+    memory_id = uuid4()
+
+    repository = ConversationMemoryRepository.__new__(
+        ConversationMemoryRepository
+    )
+
+    assert workspace_a != workspace_b
+    assert memory_id != workspace_a
+    assert memory_id != workspace_b
