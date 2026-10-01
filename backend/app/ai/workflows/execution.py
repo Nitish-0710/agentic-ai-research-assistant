@@ -79,6 +79,33 @@ class WorkflowExecutionEngine:
                 current_state["iteration"] = self.max_iterations
                 iteration = self.max_iterations
                 break
+            except Exception as exc:
+                if "observations" not in current_state or not isinstance(
+                    current_state["observations"], list
+                ):
+                    current_state["observations"] = []
+                current_state["observations"].append(
+                    {
+                        "workflow_execution_error": {
+                            "iteration": current_state["iteration"],
+                            "error": str(exc),
+                        }
+                    }
+                )
+                current_state["status"] = WorkflowStatus.FAILED
+                if self.checkpointer:
+                    try:
+                        self.checkpointer.save_checkpoint(workflow_id, current_state)  # type: ignore
+                    except Exception as chk_exc:
+                        current_state["observations"].append(
+                            {
+                                "checkpoint_persistence_failure": {
+                                    "iteration": current_state["iteration"],
+                                    "error": str(chk_exc),
+                                }
+                            }
+                        )
+                break
 
             iteration = current_state["iteration"]
 
