@@ -95,14 +95,14 @@ class WorkflowExecutionEngine:
             ):
                 break
 
-        # If iteration limit reached without terminal status, mark limited
-        # completion (TDD §35.4)
+        # If iteration limit reached without terminal status, mark the workflow
+        # as failed and record the execution limitation (TDD §35.4).
         if iteration >= self.max_iterations and current_state.get("status") not in (
             WorkflowStatus.COMPLETED,
             WorkflowStatus.FAILED,
             WorkflowStatus.CANCELLED,
         ):
-            current_state["status"] = WorkflowStatus.COMPLETED
+            current_state["status"] = WorkflowStatus.FAILED
             if "observations" not in current_state or not isinstance(
                 current_state["observations"], list
             ):
@@ -110,7 +110,7 @@ class WorkflowExecutionEngine:
             current_state["observations"].append(
                 {
                     "limitation": (
-                        f"Maximum iteration limit ({self.max_iterations}) reached."
+                        f"Maximum iteration limit ({self.max_iterations}) reached without goal completion."
                     )
                 }
             )

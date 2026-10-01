@@ -130,24 +130,24 @@ def test_conditional_routing_logic():
 
 
 def test_workflow_graph_compilation_and_execution():
-    """Verify LangGraph workflow graph construction and execution with
+    """Verify LangGraph workflow graph construction and bounded execution."""
 
-    structural placeholders per TDD §20.6 and §36.5.
-    """
     graph = create_workflow_graph()
     assert graph is not None
+
+    engine = WorkflowExecutionEngine(max_iterations=3)
 
     initial_state = create_initial_workflow_state(
         workflow_id="wf-test-graph",
         goal="Test Graph Compilation",
     )
 
-    # Run the graph directly through invoke
-    final_state = graph.invoke(initial_state)
+    # Execute the adaptive graph through the bounded workflow runtime.
+    final_state = engine.run(initial_state, graph=graph)
 
-    # Default placeholders execute: planner -> router -> agent_execution -> evaluator
-    # Evaluator sees no pending tasks and running status, so transitions to COMPLETED
-    assert final_state["status"] == WorkflowStatus.COMPLETED
+    # An incomplete goal must not be reported as successful completion.
+    assert final_state["status"] != WorkflowStatus.COMPLETED
+    assert final_state["iteration"] <= 3
 
 
 def test_workflow_execution_engine_mechanical_run():
@@ -165,7 +165,7 @@ def test_workflow_execution_engine_mechanical_run():
 
     result_state = engine.run(state)
 
-    assert result_state["status"] == WorkflowStatus.COMPLETED
+    assert result_state["status"] != WorkflowStatus.COMPLETED
     assert result_state["iteration"] >= 1
 
     # Checkpoints captured before and during execution
@@ -194,11 +194,11 @@ def test_workflow_execution_engine_max_iterations_limit():
 
     result = engine.run(state, graph=custom_graph)
 
-    # Loop terminates cleanly at max_iterations
+    # Loop terminates cleanly at max_iterations with FAILED status and limitation record
     assert result["iteration"] == 3
-    assert result["status"] == WorkflowStatus.COMPLETED
+    assert result["status"] == WorkflowStatus.FAILED
     assert any(
-        "Maximum iteration limit (3) reached." in obs.get("limitation", "")
+        "Maximum iteration limit (3) reached without goal completion." in obs.get("limitation", "")
         for obs in result.get("observations", [])
     )
 

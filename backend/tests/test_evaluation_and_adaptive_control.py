@@ -282,3 +282,100 @@ def test_evaluator_record_structure():
     assert "observations" in eval_rec
     assert "recommendations" in eval_rec
 
+
+def test_evaluation_driven_replanning_and_plan_versioning():
+    """Verify that unmet criteria cause Replanner to create adapted pending work,
+    advance plan versions (v1 -> v2 -> v3), and preserve completed tasks and agent results.
+    """
+    replanner = Replanner()
+    state = create_initial_workflow_state(
+        workflow_id="wf_replan_v", goal="Research Quantum AI"
+    )
+    state["current_plan"] = {"version": 1, "plan_id": "Plan v1", "tasks": []}
+    state["completed_tasks"] = [{"task_id": "task_1", "objective": "Completed Step 1"}]
+    state["agent_results"] = [{"result": "Step 1 results"}]
+    state["evaluations"] = [
+        {
+            "goal_completed": False,
+            "requires_replanning": True,
+            "completed_criteria": [],
+            "unmet_criteria": ["Draft manuscript on Quantum AI"],
+        }
+    ]
+
+    # Replan 1 (v1 -> v2)
+    update1 = replanner.replan(state)
+    assert update1["status"] == WorkflowStatus.RUNNING
+    assert update1["current_plan"]["version"] == 2
+    assert update1["current_plan"]["plan_id"] == "Plan v2"
+    assert len(update1["pending_tasks"]) == 1
+    assert "Draft manuscript" in update1["pending_tasks"][0]["objective"]
+
+    # Replan 2 (v2 -> v3)
+    state["current_plan"] = update1["current_plan"]
+    state["pending_tasks"] = update1["pending_tasks"]
+    state["evaluations"].append(
+        {
+            "goal_completed": False,
+            "requires_replanning": True,
+            "completed_criteria": [],
+            "unmet_criteria": ["Verify citations for Quantum AI"],
+        }
+    )
+
+    update2 = replanner.replan(state)
+    assert update2["status"] == WorkflowStatus.RUNNING
+    assert update2["current_plan"]["version"] == 3
+    assert update2["current_plan"]["plan_id"] == "Plan v3"
+    assert len(update2["pending_tasks"]) == 2  # Has adapted tasks for both unmet criteria
+    assert state["completed_tasks"] == [{"task_id": "task_1", "objective": "Completed Step 1"}]
+    assert state["agent_results"] == [{"result": "Step 1 results"}]
+
+
+def test_replanner_no_duplicate_pending_tasks():
+    """Verify that repeated replan calls do not endlessly duplicate identical adapted work."""
+    replanner = Replanner()
+    state = create_initial_workflow_state(
+        workflow_id="wf_replan_dedup", goal="Research Fusion Energy"
+    )
+    state["current_plan"] = {"version": 1, "tasks": []}
+    state["evaluations"] = [
+        {
+            "goal_completed": False,
+            "requires_replanning": True,
+            "unmet_criteria": ["Find key papers"],
+        }
+    ]
+
+    update1 = replanner.replan(state)
+    initial_pending_count = len(update1["pending_tasks"])
+
+    state["current_plan"] = update1["current_plan"]
+    state["pending_tasks"] = update1["pending_tasks"]
+
+    update2 = replanner.replan(state)
+    assert len(update2["pending_tasks"]) == initial_pending_count
+
+
+def test_bounded_runtime_execution_limit():
+    """Verify that a workflow exceeding max_iterations without goal completion does not end as COMPLETED."""
+    engine = WorkflowExecutionEngine(max_iterations=1)
+
+    # Initial state with unresolvable criteria and graph that loops
+    state = create_initial_workflow_state(
+        workflow_id="wf_bounded_limit",
+        goal="Unsatisfiable Goal",
+        success_criteria=["Impossible Criteria 999"],
+    )
+    state["observations"] = [
+        {
+            "unroutable_task": {"task_id": "task_unroutable"},
+            "reason": "No agent available",
+        }
+    ]
+
+    final_state = engine.run(state)
+    assert final_state["status"] != WorkflowStatus.COMPLETED
+    assert any("limitation" in str(obs) for obs in final_state.get("observations", []))
+
+

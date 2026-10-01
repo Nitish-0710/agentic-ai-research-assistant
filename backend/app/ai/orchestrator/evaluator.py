@@ -28,6 +28,38 @@ class Evaluator:
         ]
 
         if unroutable_observations:
+            # Check if any unroutable task remains unadapted
+            unroutable_objs = {
+                str(obs.get("unroutable_task", {}).get("objective", ""))
+                for obs in unroutable_observations
+                if isinstance(obs.get("unroutable_task"), dict)
+            }
+            unadapted_exist = any(
+                not obj.startswith("Adapted:") and f"Adapted: {obj}" not in unroutable_objs
+                for obj in unroutable_objs
+            )
+
+            if not unadapted_exist and not pending_tasks:
+                eval_record = {
+                    "goal_completed": False,
+                    "requires_replanning": False,
+                    "completed_criteria": [],
+                    "unmet_criteria": success_criteria,
+                    "observations": [
+                        f"Unroutable task limit reached: {obs.get('reason', 'No compatible agent available')}"
+                        for obs in unroutable_observations
+                    ],
+                    "recommendations": [
+                        "Workflow failed: all candidate tasks and adaptations remain unroutable."
+                    ],
+                }
+                evaluations = list(state.get("evaluations", []))
+                evaluations.append(eval_record)
+                return {
+                    "evaluations": evaluations,
+                    "status": WorkflowStatus.FAILED,
+                }
+
             eval_record = {
                 "goal_completed": False,
                 "requires_replanning": True,

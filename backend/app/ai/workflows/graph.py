@@ -15,36 +15,42 @@ EVALUATOR_NODE = "evaluator"
 REPLANNER_NODE = "replanner"
 
 
-# Structural foundation placeholder nodes (TDD §20.6)
+# Structural default nodes delegating to orchestrator components (TDD §20.6)
 def default_planner_node(state: WorkflowState) -> dict[str, Any]:
-    """Structural foundation placeholder for planner node."""
-    status = state.get("status", WorkflowStatus.PENDING)
-    new_status = WorkflowStatus.PLANNING if status == WorkflowStatus.PENDING else status
-    return {"status": new_status}
+    """Default planner node delegating to Planner per TDD §22."""
+    from app.ai.orchestrator.planner import Planner
+
+    return Planner().create_initial_plan(state)
 
 
 def default_router_node(state: WorkflowState) -> dict[str, Any]:
-    """Structural foundation placeholder for router / agent selector node."""
-    return {"status": WorkflowStatus.RUNNING}
+    """Default router node delegating to AgentRouter per TDD §23."""
+    from app.ai.orchestrator.registry import AgentRegistry
+    from app.ai.orchestrator.router import AgentRouter
+
+    return AgentRouter(registry=AgentRegistry()).route_next_task(state)
 
 
 def default_agent_execution_node(state: WorkflowState) -> dict[str, Any]:
-    """Structural foundation placeholder for agent execution node."""
-    return {}
+    """Default agent execution node delegating to AgentDispatcher per TDD §24."""
+    from app.ai.orchestrator.dispatch import AgentDispatcher
+    from app.ai.orchestrator.registry import AgentRegistry
+
+    return AgentDispatcher(registry=AgentRegistry()).dispatch_task(state)
 
 
 def default_evaluator_node(state: WorkflowState) -> dict[str, Any]:
-    """Structural foundation placeholder for evaluator node."""
-    # If no pending tasks remain and status is running, mark completed by default
-    pending = state.get("pending_tasks", [])
-    if not pending and state.get("status") == WorkflowStatus.RUNNING:
-        return {"status": WorkflowStatus.COMPLETED}
-    return {"status": WorkflowStatus.EVALUATING}
+    """Default evaluator node delegating to Evaluator per TDD §33."""
+    from app.ai.orchestrator.evaluator import Evaluator
+
+    return Evaluator().evaluate(state)
 
 
 def default_replanner_node(state: WorkflowState) -> dict[str, Any]:
-    """Structural foundation placeholder for replanner node."""
-    return {"status": WorkflowStatus.REPLANNING}
+    """Default replanner node delegating to Replanner per TDD §34."""
+    from app.ai.orchestrator.replanner import Replanner
+
+    return Replanner().replan(state)
 
 
 def route_evaluation(state: WorkflowState) -> str:
