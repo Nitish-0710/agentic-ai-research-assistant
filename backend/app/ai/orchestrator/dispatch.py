@@ -66,13 +66,22 @@ class AgentDispatcher:
             }
 
         workflow_id = state.get("workflow_id", "default_workflow")
-        task_id = current_task.get("task_id", "task_1")
+        task_id = str(
+            current_task.get("task_id")
+            or current_task.get("id")
+            or current_task.get("task_ref")
+            or "task_1"
+        )
         iteration = state.get("iteration", 1)
         execution_id = f"exec_{task_id}_{iteration}"
 
         context_payload = state.get("context")
         if not isinstance(context_payload, ContextPackage):
             context_payload = ContextPackage()
+
+        allowed_tools = getattr(agent, "allowed_tools", None)
+        if allowed_tools is None and hasattr(agent, "definition"):
+            allowed_tools = getattr(agent.definition, "allowed_tools", [])
 
         request = AgentRequest(
             workflow_id=workflow_id,
@@ -82,13 +91,18 @@ class AgentDispatcher:
             objective=current_task.get("objective", ""),
             input=current_task.get("input", {}),
             context=context_payload,
-            allowed_tools=agent.allowed_tools,
+            allowed_tools=list(allowed_tools or []),
         )
 
-        agent.validate_request(request)
+        if hasattr(agent, "validate_request"):
+            agent.validate_request(request)
 
-        # Execute agent invocation asynchronously/synchronously
-        response = _run_coroutine(agent.execute(request))
+        # Execute agent invocation asynchronously or synchronously
+        exec_res = agent.execute(request)
+        if asyncio.iscoroutine(exec_res) or hasattr(exec_res, "__await__"):
+            response = _run_coroutine(exec_res)
+        else:
+            response = exec_res
 
         # Validate agent response
         self.validator.validate(
@@ -102,7 +116,9 @@ class AgentDispatcher:
         agent_results.append(response)
 
         completed_tasks = list(state.get("completed_tasks", []))
-        completed_tasks.append(current_task)
+        task_record = dict(current_task)
+        task_record["status"] = "COMPLETED"
+        completed_tasks.append(task_record)
 
         return {
             "agent_results": agent_results,

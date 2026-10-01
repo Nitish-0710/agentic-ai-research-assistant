@@ -37,6 +37,7 @@ class AgentRouter:
             # Select matching available agent definition
             selected_agent = candidates[0]
             task["assigned_agent_id"] = selected_agent.agent_id
+            task["status"] = "ROUTED"
             return {
                 "current_task": task,
                 "pending_tasks": pending_tasks,
