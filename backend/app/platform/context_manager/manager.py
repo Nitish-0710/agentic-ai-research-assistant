@@ -7,12 +7,12 @@ from app.platform.context_manager.context_builder import ContextBuilder
 from app.platform.context_manager.context_selector import ContextSelector
 from app.platform.context_manager.contracts import ContextPackage, ContextRequest
 from app.platform.knowledge.vector_store import KnowledgeIndexer
+from app.platform.memory.service import MemoryService
 
 
 class ProjectContextManager:
-    """Coordinates workspace contextual knowledge and context cache
-
-    per TDD §39, §27, and §48.
+    """Coordinates workspace contextual knowledge, project/conversational memory,
+    and context cache per TDD §39, §27, and §48.
     """
 
     def __init__(
@@ -22,12 +22,14 @@ class ProjectContextManager:
         selector: ContextSelector | None = None,
         indexer: KnowledgeIndexer | None = None,
         embedding_engine: Any | None = None,
+        memory_service: MemoryService | None = None,
     ) -> None:
         self.cache = cache or ContextCache()
         self.builder = builder or ContextBuilder()
         self.selector = selector or ContextSelector()
         self.indexer = indexer
         self.embedding_engine = embedding_engine
+        self.memory_service = memory_service
 
     async def get_context(self, request: ContextRequest) -> ContextPackage:
         """Retrieve contextual knowledge package for an agent task
@@ -76,9 +78,20 @@ class ProjectContextManager:
                     }
                 )
 
+        memories: list[Any] = []
+        conversation: list[Any] = []
+
+        if self.memory_service is not None:
+            memories = self.memory_service.list_project_memories(
+                workspace_id=request.workspace_id,
+                limit=request.max_results,
+            )
+
         raw_package = self.builder.build_package(
             request=request,
             documents=documents,
+            memories=memories,
+            conversation=conversation,
             sources=sources,
         )
         selected_package = self.selector.select_context(

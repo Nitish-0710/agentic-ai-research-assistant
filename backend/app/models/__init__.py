@@ -8,8 +8,10 @@ Imports all SQLAlchemy models so that:
 
 from app.models.agent_run import AgentRunModel
 from app.models.checkpoint import CheckpointModel
+from app.models.conversation_memory import ConversationMemoryModel
 from app.models.evaluation import EvaluationModel
 from app.models.plan import PlanModel
+from app.models.project_memory import ProjectMemoryModel
 from app.models.task import TaskModel
 from app.models.workflow import WorkflowModel
 from app.models.workspace import WorkspaceModel
@@ -17,8 +19,10 @@ from app.models.workspace import WorkspaceModel
 __all__ = [
     "AgentRunModel",
     "CheckpointModel",
+    "ConversationMemoryModel",
     "EvaluationModel",
     "PlanModel",
+    "ProjectMemoryModel",
     "TaskModel",
     "WorkflowModel",
     "WorkspaceModel",

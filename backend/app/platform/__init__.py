@@ -1,1 +1,1 @@
-"""Platform layer package placeholder."""
+"""Platform layer package."""
