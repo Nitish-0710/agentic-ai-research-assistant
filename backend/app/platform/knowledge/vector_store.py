@@ -51,6 +51,11 @@ class VectorStore(ABC):
         """Return the number of indexed vectors for a workspace."""
         ...
 
+    @abstractmethod
+    def delete_workspace(self, workspace_id: UUID | str) -> bool:
+        """Remove all indexed chunks / collection for a workspace."""
+        ...
+
 
 class ChromaVectorStore(VectorStore):
     """ChromaDB implementation of VectorStore.
@@ -249,6 +254,24 @@ class ChromaVectorStore(VectorStore):
                 f"Failed to count vectors in workspace '{ws_key}': {exc}"
             ) from exc
 
+    def delete_workspace(self, workspace_id: UUID | str) -> bool:
+        """Remove all indexed chunks / collection for a workspace."""
+        ws_key = str(workspace_id)
+        name = self._collection_name(ws_key)
+        client = self._get_client()
+        try:
+            client.delete_collection(name=name)
+            return True
+        except VectorStoreError:
+            raise
+        except Exception as exc:
+            err_msg = str(exc).lower()
+            if "does not exist" in err_msg or "not found" in err_msg:
+                return False
+            raise VectorStoreError(
+                f"Failed to delete vector collection for workspace '{ws_key}': {exc}"
+            ) from exc
+
 
 class KnowledgeIndexer:
     """Indexing and retrieval service connecting DocumentChunks, EmbeddingEngine, and VectorStore.
@@ -279,7 +302,9 @@ class KnowledgeIndexer:
 
         engine = embedding_engine or self.embedding_engine
         if engine is None:
-            raise ValueError("Embedding engine must be provided to index_chunks or KnowledgeIndexer")
+            raise ValueError(
+                "Embedding engine must be provided to index_chunks or KnowledgeIndexer"
+            )
 
         texts = [c.text for c in chunks]
         embeddings = await engine.embed_batch(texts)
@@ -300,7 +325,9 @@ class KnowledgeIndexer:
 
         engine = embedding_engine or self.embedding_engine
         if engine is None:
-            raise ValueError("Embedding engine must be provided to query or KnowledgeIndexer")
+            raise ValueError(
+                "Embedding engine must be provided to query or KnowledgeIndexer"
+            )
 
         query_embedding = await engine.embed(query_text)
         if not query_embedding:
@@ -318,6 +345,10 @@ class KnowledgeIndexer:
     def remove_chunk(self, chunk_id: UUID | str, workspace_id: UUID | str) -> bool:
         """Remove a single indexed chunk from the workspace."""
         return self.vector_store.delete_chunk(chunk_id, workspace_id)
+
+    def remove_workspace(self, workspace_id: UUID | str) -> bool:
+        """Remove all indexed chunks / collection for a workspace."""
+        return self.vector_store.delete_workspace(workspace_id)
 
     def count(self, workspace_id: UUID | str) -> int:
         """Return the number of indexed vectors for a workspace."""

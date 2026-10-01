@@ -17,6 +17,7 @@ from app.platform.workspace.validation import (
 from app.schemas.workspace import WorkspaceCreate
 
 if TYPE_CHECKING:
+    from app.platform.context_manager.manager import ProjectContextManager
     from app.repositories.workspace_repository import WorkspaceRepository
 
 
@@ -30,9 +31,11 @@ class WorkspaceService:
         self,
         repository: WorkspaceRepository,
         manager: WorkspaceManager | None = None,
+        context_manager: ProjectContextManager | None = None,
     ) -> None:
         self.repository = repository
         self.manager = manager or WorkspaceManager()
+        self.context_manager = context_manager
 
     def register_workspace(
         self,
@@ -150,7 +153,15 @@ class WorkspaceService:
         ):
             self.manager.close_active_workspace()
 
-        return self.repository.delete(workspace_id)
+        deleted = self.repository.delete(workspace_id)
+        if deleted and self.context_manager is not None:
+            ws_str = str(workspace_id)
+            if self.context_manager.cache is not None:
+                self.context_manager.cache.invalidate_workspace(ws_str)
+            if self.context_manager.indexer is not None:
+                self.context_manager.indexer.remove_workspace(ws_str)
+        return deleted
+
 
     def open_workspace(
         self,

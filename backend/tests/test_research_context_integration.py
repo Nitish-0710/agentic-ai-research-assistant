@@ -25,8 +25,16 @@ def test_transform_agent_responses_to_context_package():
             ],
         },
         sources=[
-            {"paper_id": "p-1", "title": "Quantum Supremacy Demo", "url": "https://doi.org/1"},
-            {"paper_id": "p-2", "title": "Fault-tolerant Qubits", "url": "https://doi.org/2"},
+            {
+                "paper_id": "p-1",
+                "title": "Quantum Supremacy Demo",
+                "url": "https://doi.org/1",
+            },
+            {
+                "paper_id": "p-2",
+                "title": "Fault-tolerant Qubits",
+                "url": "https://doi.org/2",
+            },
         ],
         evidence=[
             {"paper_id": "p-1", "snippet": "Demonstrated 53-qubit advantage."},
@@ -43,12 +51,16 @@ def test_transform_agent_responses_to_context_package():
             "analysis": "Summary of findings and methodological breakdown.",
             "objective": "Analyze quantum papers",
         },
-        sources=[{"paper_id": "p-1", "title": "Quantum Supremacy Demo"}],  # Duplicate source to test deduplication
+        sources=[
+            {"paper_id": "p-1", "title": "Quantum Supremacy Demo"}
+        ],  # Duplicate source to test deduplication
         evidence=[{"content": "Extracted methodology details."}],
         confidence=0.85,
     )
 
-    req = ContextRequest(workspace_id="ws-quantum-1", query="Quantum Computing Overview")
+    req = ContextRequest(
+        workspace_id="ws-quantum-1", query="Quantum Computing Overview"
+    )
     pkg = transform_agent_responses_to_context_package(
         request=req,
         agent_responses=[resp_search, resp_analysis],
@@ -96,6 +108,7 @@ def test_update_workflow_research_context():
 
     state: WorkflowState = {
         "workflow_id": "wf-state-1",
+        "workspace_id": "ws-state-1",
         "goal": "Write survey paper on AI benchmarks",
         "status": WorkflowStatus.RUNNING,
         "agent_results": [resp_review, resp_gap],
@@ -105,7 +118,7 @@ def test_update_workflow_research_context():
     context_pkg = updated_state.get("context")
 
     assert isinstance(context_pkg, ContextPackage)
-    assert context_pkg.metadata["workspace_id"] == "wf-state-1"
+    assert context_pkg.metadata["workspace_id"] == "ws-state-1"
     assert context_pkg.metadata["query"] == "Write survey paper on AI benchmarks"
     assert len(context_pkg.workflow_results) == 2
     assert len(context_pkg.sources) == 1

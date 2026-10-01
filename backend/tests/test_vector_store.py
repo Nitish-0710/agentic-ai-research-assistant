@@ -389,6 +389,14 @@ def test_knowledge_indexer_index_and_query() -> None:
                 1 for c in self._chunks if str(c.workspace_id) == str(workspace_id)
             )
 
+        def delete_workspace(self, workspace_id: UUID | str) -> bool:
+            ws = str(workspace_id)
+            before = len(self._chunks)
+            self._chunks = [
+                c for c in self._chunks if str(c.workspace_id) != ws
+            ]
+            return len(self._chunks) < before
+
     ws_id = uuid4()
     store = MockVectorStore()
     indexer = KnowledgeIndexer(vector_store=store)
