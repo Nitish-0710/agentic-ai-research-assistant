@@ -14,16 +14,21 @@ from app.repositories.project_memory_repository import ProjectMemoryRepository
 class MemoryService:
     """High-level service boundary managing Project Memory and Conversation Memory
 
-    lifecycle operations per TDD Phase 8.3.
+    lifecycle operations per TDD Phase 8.3 and Phase 8.4 cache integration.
     """
 
     def __init__(
         self,
         session_factory: Callable[[], Session] | None = None,
         session: Session | None = None,
+        cache: Any | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.session = session
+        # Optional ContextCache reference.  When supplied, project/conversation
+        # memory writes automatically invalidate the workspace context cache so
+        # stale context is never served after a memory update.
+        self._cache = cache
 
     def _get_session(self) -> Session:
         """Obtain a database session instance."""
@@ -32,6 +37,10 @@ class MemoryService:
         if self.session_factory is not None:
             return self.session_factory()
         return SessionLocal()
+
+    def attach_cache(self, cache: Any) -> None:
+        """Attach a ContextCache instance for automatic cache invalidation on memory writes."""
+        self._cache = cache
 
     # ------------------------------------------------------------------ #
     # Project Memory Operations                                           #
@@ -58,6 +67,9 @@ class MemoryService:
                 status=status,
                 metadata=metadata,
             )
+            # Invalidate workspace context cache so the new memory is picked up
+            if self._cache is not None:
+                self._cache.invalidate_workspace(str(workspace_id))
             meta = json.loads(model.metadata_json) if model.metadata_json else {}
             return {
                 "id": str(model.id),
@@ -223,6 +235,9 @@ class MemoryService:
                 status=status,
                 metadata=metadata,
             )
+            # Invalidate workspace context cache so the new conversation turn is picked up
+            if self._cache is not None:
+                self._cache.invalidate_workspace(str(workspace_id))
             meta = json.loads(model.metadata_json) if model.metadata_json else {}
             return {
                 "id": str(model.id),

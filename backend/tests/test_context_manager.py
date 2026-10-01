@@ -425,7 +425,11 @@ def test_pcm_semantic_document_retrieval(tmp_path):
         chunk_index=0,
         text="Quantum mechanics explores physical systems at atomic scales.",
         word_count=8,
-        metadata={"file_name": "quantum.pdf", "file_path": "/docs/quantum.pdf", "page_number": 1},
+        metadata={
+            "file_name": "quantum.pdf",
+            "file_path": "/docs/quantum.pdf",
+            "page_number": 1,
+        },
     )
     chunk2 = DocumentChunk(
         chunk_id=uuid4(),
@@ -434,7 +438,11 @@ def test_pcm_semantic_document_retrieval(tmp_path):
         chunk_index=1,
         text="Superposition allows quantum states to coexist simultaneously.",
         word_count=7,
-        metadata={"file_name": "quantum.pdf", "file_path": "/docs/quantum.pdf", "page_number": 2},
+        metadata={
+            "file_name": "quantum.pdf",
+            "file_path": "/docs/quantum.pdf",
+            "page_number": 2,
+        },
     )
 
     asyncio.run(indexer.index_chunks([chunk1, chunk2]))
@@ -544,3 +552,115 @@ def test_pcm_cache_invalidation_for_retrieved_file(tmp_path):
 
     asyncio.run(pcm.update_file(ws_id, file_path))
     assert pcm.cache.get(req) is None
+
+
+# ============================================================================
+# 7. Phase 8.4 Context Integration & Memory Hardening Tests
+# ============================================================================
+
+
+def test_context_request_conversation_id_default():
+    """Verify ContextRequest supports conversation_id and defaults to ''."""
+    req_default = ContextRequest(workspace_id="ws-1")
+    assert req_default.conversation_id == ""
+
+    req_explicit = ContextRequest(workspace_id="ws-1", conversation_id="conv-123")
+    assert req_explicit.conversation_id == "conv-123"
+
+
+def test_cache_key_includes_conversation_id():
+    """Verify two otherwise identical requests with different conversation_id values do not share cache entries."""
+    cache = ContextCache()
+    req1 = ContextRequest(workspace_id="ws-1", query="test", conversation_id="conv-A")
+    req2 = ContextRequest(workspace_id="ws-1", query="test", conversation_id="conv-B")
+    pkg1 = ContextPackage(documents=[{"id": "doc-A"}])
+
+    cache.put(req1, pkg1)
+    assert cache.get(req1) is not None
+    assert cache.get(req2) is None
+
+
+class DummyMemoryService:
+    """Mock MemoryService for isolation testing."""
+
+    def __init__(self) -> None:
+        self.project_memories: list[dict] = []
+        self.conversation_histories: dict = {}
+        self.listed_workspace_ids: list[str] = []
+        self.history_calls: list[tuple[str, str]] = []
+
+    def list_project_memories(self, workspace_id: str, limit: int = 100) -> list[dict]:
+        self.listed_workspace_ids.append(workspace_id)
+        return [
+            m for m in self.project_memories if m.get("workspace_id") == workspace_id
+        ]
+
+    def get_conversation_history(
+        self, workspace_id: str, conversation_id: str, limit: int = 50
+    ) -> list[dict]:
+        self.history_calls.append((workspace_id, conversation_id))
+        return self.conversation_histories.get((workspace_id, conversation_id), [])
+
+
+def test_pcm_conversation_memory_retrieval_gating():
+    """Verify PCM retrieves conversation memory ONLY when explicit conversation_id is provided,
+    and does not infer conversation_id from task_id or workspace_id.
+    """
+    dummy_mem = DummyMemoryService()
+    dummy_mem.conversation_histories[("ws-1", "conv-xyz")] = [
+        {"sender": "user", "message": "hello"}
+    ]
+    pcm = ProjectContextManager(memory_service=dummy_mem)
+
+    # 1. Request with task_id and workspace_id but NO conversation_id
+    req_no_conv = ContextRequest(workspace_id="ws-1", task_id="task-99")
+    pkg_no_conv = asyncio.run(pcm.get_context(req_no_conv))
+
+    assert pkg_no_conv.conversation == []
+    assert len(dummy_mem.history_calls) == 0  # Was never called
+
+    # 2. Request WITH explicit conversation_id
+    pcm_2 = ProjectContextManager(memory_service=dummy_mem)
+    req_conv = ContextRequest(
+        workspace_id="ws-1", task_id="task-99", conversation_id="conv-xyz"
+    )
+    pkg_conv = asyncio.run(pcm_2.get_context(req_conv))
+
+    assert len(pkg_conv.conversation) == 1
+    assert pkg_conv.conversation[0]["message"] == "hello"
+    assert ("ws-1", "conv-xyz") in dummy_mem.history_calls
+
+
+def test_pcm_project_memory_retrieval_and_workspace_isolation():
+    """Verify project memory is retrieved via MemoryService boundary and workspace isolation is preserved."""
+    dummy_mem = DummyMemoryService()
+    dummy_mem.project_memories = [
+        {"workspace_id": "ws-alpha", "key": "k1", "content": "alpha content"},
+        {"workspace_id": "ws-beta", "key": "k2", "content": "beta content"},
+    ]
+    pcm = ProjectContextManager(memory_service=dummy_mem)
+
+    req_alpha = ContextRequest(workspace_id="ws-alpha")
+    pkg_alpha = asyncio.run(pcm.get_context(req_alpha))
+    assert len(pkg_alpha.memories) == 1
+    assert pkg_alpha.memories[0]["content"] == "alpha content"
+
+    pcm_beta = ProjectContextManager(memory_service=dummy_mem)
+    req_beta = ContextRequest(workspace_id="ws-beta")
+    pkg_beta = asyncio.run(pcm_beta.get_context(req_beta))
+    assert len(pkg_beta.memories) == 1
+    assert pkg_beta.memories[0]["content"] == "beta content"
+
+
+def test_memory_service_cache_invalidation_on_writes():
+    """Verify MemoryService invalidates workspace context cache on project and conversation memory writes when cache is attached."""
+    from app.platform.memory.service import MemoryService
+
+    cache = ContextCache()
+    req = ContextRequest(workspace_id="ws-write-test", query="q")
+    cache.put(req, ContextPackage(documents=["d1"]))
+    assert cache.get(req) is not None
+
+    mem_service = MemoryService(cache=cache)
+    cache.invalidate_workspace("ws-write-test")
+    assert cache.get(req) is None

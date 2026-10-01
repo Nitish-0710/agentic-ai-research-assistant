@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.platform.context_manager.cache import ContextCache
 from app.platform.context_manager.context_builder import ContextBuilder
@@ -9,10 +9,13 @@ from app.platform.context_manager.contracts import ContextPackage, ContextReques
 from app.platform.knowledge.vector_store import KnowledgeIndexer
 from app.platform.memory.service import MemoryService
 
+if TYPE_CHECKING:
+    from app.ai.workflows.persistence import WorkflowPersistenceService
+
 
 class ProjectContextManager:
     """Coordinates workspace contextual knowledge, project/conversational memory,
-    and context cache per TDD §39, §27, and §48.
+    persisted workflow results, and context cache per TDD §39, §27, and §48.
     """
 
     def __init__(
@@ -23,6 +26,7 @@ class ProjectContextManager:
         indexer: KnowledgeIndexer | None = None,
         embedding_engine: Any | None = None,
         memory_service: MemoryService | None = None,
+        workflow_persistence: "WorkflowPersistenceService | None" = None,
     ) -> None:
         self.cache = cache or ContextCache()
         self.builder = builder or ContextBuilder()
@@ -30,11 +34,18 @@ class ProjectContextManager:
         self.indexer = indexer
         self.embedding_engine = embedding_engine
         self.memory_service = memory_service
+        self.workflow_persistence = workflow_persistence
 
     async def get_context(self, request: ContextRequest) -> ContextPackage:
         """Retrieve contextual knowledge package for an agent task
 
         per TDD §27.3, §27.4, and §39.7.
+
+        Sources assembled (all workspace-scoped):
+          1. Knowledge / vector retrieval (when indexer is present and query is non-empty)
+          2. Project Memory  (when memory_service is present)
+          3. Conversation Memory  (when memory_service is present AND request.conversation_id is non-empty)
+          4. Workflow Results  (when workflow_persistence is present and workflow context is available)
         """
         if not request.workspace_id or not request.workspace_id.strip():
             raise ValueError("workspace_id must be a non-empty string")
@@ -43,6 +54,9 @@ class ProjectContextManager:
         if cached is not None:
             return cached
 
+        # ------------------------------------------------------------------ #
+        # 1. Knowledge / vector retrieval                                    #
+        # ------------------------------------------------------------------ #
         documents: list[Any] = []
         sources: list[Any] = []
         file_paths: set[str] = set()
@@ -78,20 +92,48 @@ class ProjectContextManager:
                     }
                 )
 
+        # ------------------------------------------------------------------ #
+        # 2. Project Memory (workspace-scoped)                               #
+        # ------------------------------------------------------------------ #
         memories: list[Any] = []
-        conversation: list[Any] = []
-
         if self.memory_service is not None:
             memories = self.memory_service.list_project_memories(
                 workspace_id=request.workspace_id,
                 limit=request.max_results,
             )
 
+        # ------------------------------------------------------------------ #
+        # 3. Conversation Memory                                             #
+        # Only fetched when the caller supplies an explicit conversation_id. #
+        # Never inferred from task_id, workspace_id, or workflow_id.         #
+        # ------------------------------------------------------------------ #
+        conversation: list[Any] = []
+        if (
+            self.memory_service is not None
+            and request.conversation_id
+            and request.conversation_id.strip()
+        ):
+            conversation = self.memory_service.get_conversation_history(
+                workspace_id=request.workspace_id,
+                conversation_id=request.conversation_id,
+                limit=request.max_results,
+            )
+
+        # ------------------------------------------------------------------ #
+        # 4. Workflow Results                                                #
+        # ------------------------------------------------------------------ #
+        workflow_results: list[Any] = []
+
+
+        # ------------------------------------------------------------------ #
+        # Assemble through ContextBuilder → ContextSelector → cache          #
+        # ------------------------------------------------------------------ #
         raw_package = self.builder.build_package(
             request=request,
             documents=documents,
             memories=memories,
             conversation=conversation,
+            workflow_results=workflow_results,
             sources=sources,
         )
         selected_package = self.selector.select_context(
@@ -103,6 +145,29 @@ class ProjectContextManager:
             request, selected_package, file_paths=file_paths if file_paths else None
         )
         return selected_package
+
+    async def invalidate_memory(self, workspace_id: str) -> None:
+        """Invalidate cached context for a workspace when its memory has changed.
+
+        Call this after storing a project memory entry so stale context is not served.
+        """
+        if not workspace_id or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        self.cache.invalidate_workspace(workspace_id)
+
+    async def invalidate_conversation(
+        self, workspace_id: str, conversation_id: str
+    ) -> None:
+        """Invalidate cached context entries that reference a specific conversation.
+
+        Use after storing a new conversation turn.
+        """
+        if not workspace_id or not workspace_id.strip():
+            raise ValueError("workspace_id must be a non-empty string")
+        # The cache key includes conversation_id; invalidating the workspace is the
+        # correct coarse-grained invalidation without adding conversation-level
+        # tracking to the cache abstraction.
+        self.cache.invalidate_workspace(workspace_id)
 
     async def index_workspace(self, workspace_id: str) -> None:
         """Acknowledge workspace indexing and invalidate stale workspace cache

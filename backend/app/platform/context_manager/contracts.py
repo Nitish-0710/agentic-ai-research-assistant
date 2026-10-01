@@ -16,6 +16,9 @@ class ContextRequest:
     query: str = ""
     required_sources: list[str] = field(default_factory=list)
     max_results: int = 20
+    # Explicit conversation identifier for conversation memory retrieval.
+    # Must be supplied by the caller; never inferred from task_id or workspace_id.
+    conversation_id: str = ""
 
 
 @dataclass

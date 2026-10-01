@@ -35,6 +35,7 @@ class ContextCache:
             request.query,
             tuple(sorted(request.required_sources)),
             request.max_results,
+            request.conversation_id,
         )
 
     def get(self, request: ContextRequest) -> ContextPackage | None:
