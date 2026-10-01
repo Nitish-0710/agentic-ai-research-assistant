@@ -141,7 +141,7 @@ The TDD will be developed in parts.
 
 # Part 1 — Foundation & Technical Standards
 
-## 1. Document Purpose
+# 1. Document Purpose
 
 The **Technical Design Document (TDD)** defines the implementation-level design of the **Agentic AI Research Assistant**.
 
@@ -734,7 +734,7 @@ The existing TDD baseline defines this layered backend organization, including `
 
 ---
 
-# 5.2 Frontend Structure
+## 5.2 Frontend Structure
 
 ```text
 frontend/
@@ -757,7 +757,7 @@ It shall not contain backend business logic or AI workflow decision-making.
 
 ---
 
-# 5.3 Tauri Structure
+## 5.3 Tauri Structure
 
 ```text
 src-tauri/
@@ -772,7 +772,7 @@ Tauri provides the desktop application shell and controlled communication with t
 
 ---
 
-# 5.4 Backend Structure
+## 5.4 Backend Structure
 
 ```text
 backend/
@@ -805,7 +805,7 @@ This structure preserves the existing TDD baseline while allowing the updated ag
 
 ---
 
-# 5.5 AI Layer Structure
+## 5.5 AI Layer Structure
 
 The AI implementation is organized as:
 
@@ -876,7 +876,7 @@ This is consistent with the established TDD/AAS mapping.
 
 ---
 
-# 5.6 Platform Layer Structure
+## 5.6 Platform Layer Structure
 
 ```text
 backend/app/platform/
@@ -921,7 +921,7 @@ The platform structure separates context management, workspace management, knowl
 
 ---
 
-# 5.7 Application Layer Structure
+## 5.7 Application Layer Structure
 
 ```text
 backend/app/api/
@@ -944,7 +944,7 @@ The API layer shall not contain the implementation of AI agents.
 
 ---
 
-# 5.8 Core and Configuration
+## 5.8 Core and Configuration
 
 ```text
 backend/app/core/
@@ -1009,7 +1009,7 @@ The AAS-to-TDD mapping explicitly establishes the Supervisor + LangGraph impleme
 
 ---
 
-# 6.1 Architecture Flow
+## 6.1 Architecture Flow
 
 The resulting implementation relationship is:
 
@@ -1057,7 +1057,7 @@ The resulting implementation relationship is:
 
 ---
 
-# 6.2 Agent Architecture Mapping
+## 6.2 Agent Architecture Mapping
 
 The specialized agents remain mapped one-to-one with their AAS responsibilities:
 
@@ -1084,7 +1084,7 @@ The specialized agents perform the research or publication task; the Supervisor 
 
 ---
 
-# 6.3 Workflow Architecture Mapping
+## 6.3 Workflow Architecture Mapping
 
 The adaptive execution model is implemented as:
 
@@ -1128,7 +1128,7 @@ The existing implementation specification explicitly describes conditional routi
 
 ---
 
-# 6.4 Dependency Direction
+## 6.4 Dependency Direction
 
 The implementation shall follow controlled dependency direction:
 
@@ -1172,7 +1172,7 @@ Supervisor
 Another Agent
 ```
 
-# 6.5 Part 1 Implementation Boundary
+## 6.5 Part 1 Implementation Boundary
 
 Part 1 establishes the technical foundation only.
 
@@ -8114,7 +8114,7 @@ This directly supports the updated agentic workflow, where the Literature Search
 
 ---
 
-# 45.9 Semantic Retrieval Interface
+## 45.9 Semantic Retrieval Interface
 
 Conceptually:
 
