@@ -13,6 +13,7 @@ from app.models.evaluation import EvaluationModel
 from app.models.plan import PlanModel
 from app.models.project_memory import ProjectMemoryModel
 from app.models.task import TaskModel
+from app.models.user import UserModel
 from app.models.workflow import WorkflowModel
 from app.models.workspace import WorkspaceModel
 
@@ -24,6 +25,7 @@ __all__ = [
     "PlanModel",
     "ProjectMemoryModel",
     "TaskModel",
+    "UserModel",
     "WorkflowModel",
     "WorkspaceModel",
 ]

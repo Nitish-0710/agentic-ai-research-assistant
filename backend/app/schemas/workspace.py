@@ -11,7 +11,6 @@ class WorkspaceCreate(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=255)
     root_path: str = Field(..., min_length=1)
-    owner_id: UUID | None = None
     status: str = Field(default=WorkspaceStatus.INDEXING.value, max_length=50)
 
 

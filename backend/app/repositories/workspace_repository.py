@@ -15,7 +15,11 @@ class WorkspaceRepository:
         self.session = session
         self.auto_commit = auto_commit
 
-    def create(self, workspace_data: WorkspaceCreate | Workspace) -> Workspace:
+    def create(
+        self,
+        workspace_data: WorkspaceCreate | Workspace,
+        owner_id: UUID | None = None,
+    ) -> Workspace:
         """Persist a new workspace record and return its domain representation."""
         if isinstance(workspace_data, Workspace):
             model = WorkspaceModel.from_domain(workspace_data)
@@ -23,7 +27,7 @@ class WorkspaceRepository:
             model = WorkspaceModel(
                 name=workspace_data.name,
                 root_path=workspace_data.root_path,
-                owner_id=workspace_data.owner_id,
+                owner_id=owner_id,
                 status=workspace_data.status,
             )
 

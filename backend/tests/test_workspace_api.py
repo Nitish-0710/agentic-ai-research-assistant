@@ -28,16 +28,29 @@ def db_session() -> Generator[Session, None, None]:
 
 @pytest.fixture
 def api_client(db_session: Session) -> Generator[TestClient, None, None]:
-    """Provide a TestClient with get_db overridden to use the transactional
-    db_session.
-    """
+    """Provide a TestClient with get_db overridden and default authentication headers."""
+    from app.core.security import create_access_token, hash_password
+    from app.models.user import UserModel
+
     app = create_app()
+
+    # Create default user for API test fixture
+    user = UserModel(
+        email="api_test_user@example.com",
+        password_hash=hash_password("password"),
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.flush()
+
+    token = create_access_token({"sub": str(user.id), "email": user.email})
+    headers = {"Authorization": f"Bearer {token}"}
 
     def override_get_db() -> Generator[Session, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as client:
+    with TestClient(app, headers=headers) as client:
         yield client
     app.dependency_overrides.clear()
 
@@ -177,39 +190,59 @@ def test_list_workspaces(api_client: TestClient, tmp_path: Path) -> None:
     assert "Workspace 2" in names
 
 
-def test_list_workspaces_filter_by_owner(
-    api_client: TestClient, tmp_path: Path
+def test_list_workspaces_isolated_by_authenticated_user(
+    api_client: TestClient,
+    db_session: Session,
 ) -> None:
-    dir1 = tmp_path / "owner1_ws"
-    dir2 = tmp_path / "owner2_ws"
-    dir1.mkdir()
-    dir2.mkdir()
+    from app.core.security import create_access_token, hash_password
+    from app.models.user import UserModel
+    from app.models.workspace import WorkspaceModel
 
-    owner_1 = uuid4()
-    owner_2 = uuid4()
-
-    api_client.post(
-        "/api/v1/workspaces",
-        json={
-            "name": "Owner 1 Workspace",
-            "root_path": str(dir1),
-            "owner_id": str(owner_1),
-        },
+    user_a = UserModel(
+        email="user-a@example.com",
+        password_hash=hash_password("password-a"),
+        is_active=True,
     )
-    api_client.post(
-        "/api/v1/workspaces",
-        json={
-            "name": "Owner 2 Workspace",
-            "root_path": str(dir2),
-            "owner_id": str(owner_2),
-        },
+    user_b = UserModel(
+        email="user-b@example.com",
+        password_hash=hash_password("password-b"),
+        is_active=True,
     )
 
-    resp_1 = api_client.get(f"/api/v1/workspaces?owner_id={owner_1}")
-    assert resp_1.status_code == status.HTTP_200_OK
-    items_1 = resp_1.json()["items"]
-    assert len(items_1) == 1
-    assert items_1[0]["name"] == "Owner 1 Workspace"
+    db_session.add_all([user_a, user_b])
+    db_session.flush()
+
+    workspace_a = WorkspaceModel(
+        name="Workspace A",
+        root_path="/tmp/workspace-a",
+        owner_id=user_a.id,
+    )
+    workspace_b = WorkspaceModel(
+        name="Workspace B",
+        root_path="/tmp/workspace-b",
+        owner_id=user_b.id,
+    )
+
+    db_session.add_all([workspace_a, workspace_b])
+    db_session.flush()
+
+    token = create_access_token({"sub": str(user_a.id), "email": user_a.email})
+
+    response = api_client.get(
+        "/api/v1/workspaces",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    assert "items" in data
+
+    workspaces = data["items"]
+
+    assert len(workspaces) == 1
+    assert workspaces[0]["name"] == "Workspace A"
+    assert all(workspace["name"] != "Workspace B" for workspace in workspaces)
 
 
 def test_delete_workspace_success_and_preserves_disk(

@@ -52,6 +52,9 @@ class Settings:
     default_llm_provider: str
     default_llm_model: str
     llm_temperature: float
+    jwt_secret_key: str
+    jwt_algorithm: str
+    access_token_expire_minutes: int
 
 
 @lru_cache
@@ -85,8 +88,15 @@ def get_settings() -> Settings:
         default_llm_provider=_get_env(
             "DEFAULT_LLM_PROVIDER", "openai", env_file_values
         ),
-        default_llm_model=_get_env(
-            "DEFAULT_LLM_MODEL", "gpt-4o-mini", env_file_values
-        ),
+        default_llm_model=_get_env("DEFAULT_LLM_MODEL", "gpt-4o-mini", env_file_values),
         llm_temperature=float(_get_env("LLM_TEMPERATURE", "0.0", env_file_values)),
+        jwt_secret_key=_get_env(
+            "JWT_SECRET_KEY",
+            _get_env("SECRET_KEY", "", env_file_values),
+            env_file_values,
+        ),
+        jwt_algorithm=_get_env("JWT_ALGORITHM", "HS256", env_file_values),
+        access_token_expire_minutes=int(
+            _get_env("ACCESS_TOKEN_EXPIRE_MINUTES", "60", env_file_values)
+        ),
     )

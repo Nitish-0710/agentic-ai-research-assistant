@@ -68,10 +68,9 @@ class WorkspaceService:
         create_dto = WorkspaceCreate(
             name=valid_name,
             root_path=str(valid_path),
-            owner_id=owner_id,
             status=WorkspaceStatus.INDEXING.value,
         )
-        return self.repository.create(create_dto)
+        return self.repository.create(create_dto, owner_id=owner_id)
 
     def get_workspace(self, workspace_id: UUID) -> Workspace:
         """Retrieve workspace information by ID.
