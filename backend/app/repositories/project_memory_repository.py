@@ -63,10 +63,18 @@ class ProjectMemoryRepository:
 
         return model
 
-    def get_by_id(self, memory_id: str | UUID) -> ProjectMemoryModel | None:
-        """Retrieve a project memory by its unique ID."""
+    def get_by_id(
+        self,
+        memory_id: str | UUID,
+        workspace_id: str | UUID,
+    ) -> ProjectMemoryModel | None:
+        """Retrieve a project memory only within the specified workspace."""
         mem_uuid = to_uuid(memory_id)
-        stmt = select(ProjectMemoryModel).where(ProjectMemoryModel.id == mem_uuid)
+        ws_uuid = to_uuid(workspace_id)
+        stmt = select(ProjectMemoryModel).where(
+            ProjectMemoryModel.id == mem_uuid,
+            ProjectMemoryModel.workspace_id == ws_uuid,
+        )
         return self.session.execute(stmt).scalar_one_or_none()
 
     def get_by_key(
@@ -126,10 +134,13 @@ class ProjectMemoryRepository:
         return list(self.session.execute(stmt).scalars().all())
 
     def update_status(
-        self, memory_id: str | UUID, status: str
+        self,
+        memory_id: str | UUID,
+        workspace_id: str | UUID,
+        status: str,
     ) -> ProjectMemoryModel | None:
-        """Update the lifecycle status of a project memory entry (e.g. ACTIVE -> ARCHIVED)."""
-        model = self.get_by_id(memory_id)
+        """Update memory status only within the specified workspace."""
+        model = self.get_by_id(memory_id, workspace_id)
         if model is None:
             return None
         model.status = str(status)
@@ -140,9 +151,13 @@ class ProjectMemoryRepository:
             self.session.flush()
         return model
 
-    def delete(self, memory_id: str | UUID) -> bool:
-        """Delete a project memory entry by ID."""
-        model = self.get_by_id(memory_id)
+    def delete(
+        self,
+        memory_id: str | UUID,
+        workspace_id: str | UUID,
+    ) -> bool:
+        """Delete a project memory entry only within the specified workspace."""
+        model = self.get_by_id(memory_id, workspace_id)
         if model is None:
             return False
         self.session.delete(model)

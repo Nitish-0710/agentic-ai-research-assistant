@@ -200,7 +200,11 @@ class MemoryService:
             model = repo.get_by_key(workspace_id=workspace_id, key=key)
             if model is None:
                 return False
-            repo.update_status(model.id, "ARCHIVED")
+            repo.update_status(
+                model.id,
+                workspace_id,
+                "ARCHIVED",
+            )
             return True
         finally:
             if should_close:

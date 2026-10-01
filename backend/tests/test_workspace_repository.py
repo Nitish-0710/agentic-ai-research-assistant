@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from app.database.session import engine
+from app.models.user import UserModel
 from app.platform.workspace.domain import Workspace, WorkspaceStatus
 from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.workspace import WorkspaceCreate
@@ -47,6 +48,14 @@ def test_create_workspace_from_domain(db_session: Session) -> None:
     repo = WorkspaceRepository(db_session)
     ws_id = uuid4()
     owner_id = uuid4()
+    db_session.add(
+        UserModel(
+            id=owner_id,
+            email=f"owner-{owner_id}@test.local",
+            password_hash="test-password-hash",
+        )
+    )
+    db_session.flush()
     now = datetime.now(UTC)
 
     domain_ws = Workspace(
@@ -129,14 +138,33 @@ def test_list_for_user(db_session: Session) -> None:
     user_a = uuid4()
     user_b = uuid4()
 
+    db_session.add_all(
+        [
+            UserModel(
+                id=user_a,
+                email=f"user-a-{user_a}@test.local",
+                password_hash="test-password-hash",
+            ),
+            UserModel(
+                id=user_b,
+                email=f"user-b-{user_b}@test.local",
+                password_hash="test-password-hash",
+            ),
+        ]
+    )
+    db_session.flush()
+
     ws_a1 = repo.create(
-        WorkspaceCreate(name="User A WS 1", root_path="/a/1", owner_id=user_a)
+        WorkspaceCreate(name="User A WS 1", root_path="/a/1"),
+        owner_id=user_a,
     )
     ws_a2 = repo.create(
-        WorkspaceCreate(name="User A WS 2", root_path="/a/2", owner_id=user_a)
+        WorkspaceCreate(name="User A WS 2", root_path="/a/2"),
+        owner_id=user_a,
     )
     ws_b1 = repo.create(
-        WorkspaceCreate(name="User B WS 1", root_path="/b/1", owner_id=user_b)
+        WorkspaceCreate(name="User B WS 1", root_path="/b/1"),
+        owner_id=user_b,
     )
 
     user_a_workspaces = repo.list_for_user(user_a)

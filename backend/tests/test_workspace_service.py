@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from app.database.session import engine
+from app.models.user import UserModel
 from app.platform.workspace.domain import WorkspaceStatus
 from app.platform.workspace.file_access import ControlledFileAccess
 from app.platform.workspace.manager import WorkspaceManager
@@ -130,6 +131,14 @@ def test_register_workspace_with_owner(
     ws_dir = tmp_path / "owned"
     ws_dir.mkdir()
     owner_id = uuid4()
+    workspace_service.repository.session.add(
+        UserModel(
+            id=owner_id,
+            email=f"owner-{owner_id}@test.local",
+            password_hash="test-password-hash",
+        )
+    )
+    workspace_service.repository.session.flush()
 
     ws = workspace_service.register_workspace(
         name="Owned WS", root_path=str(ws_dir), owner_id=owner_id
@@ -184,6 +193,15 @@ def test_list_workspaces_by_owner(
     from uuid import uuid4
 
     owner = uuid4()
+    workspace_service.repository.session.add(
+        UserModel(
+            id=owner,
+            email=f"owner-{owner}@test.local",
+            password_hash="test-password-hash",
+        )
+    )
+    workspace_service.repository.session.flush()
+
     d1, d2, d3 = tmp_path / "d1", tmp_path / "d2", tmp_path / "d3"
     for d in (d1, d2, d3):
         d.mkdir()

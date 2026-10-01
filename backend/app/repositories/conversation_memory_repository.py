@@ -114,12 +114,17 @@ class ConversationMemoryRepository:
         return list(self.session.execute(stmt).scalars().all())
 
     def update_status(
-        self, memory_id: str | UUID, status: str
+        self,
+        memory_id: str | UUID,
+        workspace_id: str | UUID,
+        status: str,
     ) -> ConversationMemoryModel | None:
-        """Update lifecycle status of a conversation memory record."""
+        """Update memory status only within the specified workspace."""
         mem_uuid = to_uuid(memory_id)
+        ws_uuid = to_uuid(workspace_id)
         stmt = select(ConversationMemoryModel).where(
-            ConversationMemoryModel.id == mem_uuid
+            ConversationMemoryModel.id == mem_uuid,
+            ConversationMemoryModel.workspace_id == ws_uuid,
         )
         model = self.session.execute(stmt).scalar_one_or_none()
         if model is None:
