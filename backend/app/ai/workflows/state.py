@@ -32,6 +32,7 @@ class WorkflowState(TypedDict, total=False):
     agent_results: list[Any]
     observations: list[Any]
     evaluations: list[Any]
+    context: Any
     iteration: int
     status: WorkflowStatus | str
 

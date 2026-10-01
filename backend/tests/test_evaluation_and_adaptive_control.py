@@ -13,6 +13,7 @@ from app.ai.orchestrator.evaluator import Evaluator
 from app.ai.orchestrator.registry import AgentRegistry
 from app.ai.orchestrator.replanner import Replanner
 from app.ai.orchestrator.supervisor import create_supervisor_nodes
+from app.ai.workflows.checkpoints import WorkflowCheckpointer
 from app.ai.workflows.execution import WorkflowExecutionEngine
 from app.ai.workflows.graph import create_workflow_graph, route_evaluation
 from app.ai.workflows.state import (
@@ -377,5 +378,81 @@ def test_bounded_runtime_execution_limit():
     final_state = engine.run(state)
     assert final_state["status"] != WorkflowStatus.COMPLETED
     assert any("limitation" in str(obs) for obs in final_state.get("observations", []))
+
+
+class FailingMockAgent(BaseAgent):
+    """Mock agent that raises an exception during execution to test failure hardening."""
+
+    def __init__(self) -> None:
+        definition = AgentDefinition(
+            agent_id="failing_agent",
+            name="Failing Agent",
+            version="1.0.0",
+            capabilities=["failing_capability"],
+            supported_inputs=["text"],
+            supported_outputs=["json"],
+            allowed_tools=[],
+            status=AgentStatus.AVAILABLE,
+        )
+        super().__init__(definition)
+
+    async def execute(self, request: AgentRequest) -> AgentResponse:
+        raise RuntimeError("Simulated agent execution crash")
+
+
+def test_agent_execution_failure_hardening():
+    """Verify that agent execution exceptions are caught deterministically, recorded as observations, and do not crash the engine."""
+    reg = AgentRegistry()
+    reg.register(FailingMockAgent())
+
+    supervisor_nodes = create_supervisor_nodes(registry=reg)
+    graph = create_workflow_graph(custom_nodes=supervisor_nodes)
+    engine = WorkflowExecutionEngine(max_iterations=3)
+
+    state = create_initial_workflow_state(
+        workflow_id="wf_fail_hard",
+        goal="Task with Failing Agent",
+        success_criteria=["Find key papers"],
+    )
+    state["pending_tasks"] = [
+        {
+            "task_id": "task_fail",
+            "objective": "Execute failing task",
+            "required_capabilities": ["failing_capability"],
+            "status": "PENDING",
+        }
+    ]
+
+    final_state = engine.run(state, graph=graph)
+    assert final_state["status"] != WorkflowStatus.COMPLETED
+    assert any("agent_execution_failure" in str(obs) for obs in final_state.get("observations", []))
+
+
+def test_context_propagation_and_checkpoint_recovery(registry: AgentRegistry):
+    """Verify context aggregation across tasks and checkpoint restoration compatibility per Phase 9.5."""
+    checkpointer = WorkflowCheckpointer()
+    engine = WorkflowExecutionEngine(checkpointer=checkpointer, max_iterations=5)
+    supervisor_nodes = create_supervisor_nodes(registry=registry)
+    graph = create_workflow_graph(custom_nodes=supervisor_nodes)
+
+    state = create_initial_workflow_state(
+        workflow_id="wf_context_checkpoint",
+        goal="Research AI trends",
+        success_criteria=["Find key papers"],
+        workspace_id="ws_9_5",
+    )
+
+    # 1. Run engine execution
+    final_state = engine.run(state, graph=graph)
+    assert final_state["status"] == WorkflowStatus.COMPLETED
+    assert final_state.get("context") is not None
+
+    # 2. Verify state restoration from checkpoint preserves plan, completed work, and context
+    restored_state = engine.restore_from_checkpoint("wf_context_checkpoint")
+    assert restored_state is not None
+    assert restored_state["goal"] == "Research AI trends"
+    assert len(restored_state["completed_tasks"]) >= 1
+    assert len(restored_state["agent_results"]) >= 1
+    assert restored_state["current_plan"] is not None
 
 

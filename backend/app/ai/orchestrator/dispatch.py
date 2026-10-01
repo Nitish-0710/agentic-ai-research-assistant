@@ -94,22 +94,46 @@ class AgentDispatcher:
             allowed_tools=list(allowed_tools or []),
         )
 
-        if hasattr(agent, "validate_request"):
-            agent.validate_request(request)
+        observations = list(state.get("observations", []))
 
-        # Execute agent invocation asynchronously or synchronously
-        exec_res = agent.execute(request)
-        if asyncio.iscoroutine(exec_res) or hasattr(exec_res, "__await__"):
-            response = _run_coroutine(exec_res)
-        else:
-            response = exec_res
+        try:
+            if hasattr(agent, "validate_request"):
+                agent.validate_request(request)
 
-        # Validate agent response
-        self.validator.validate(
-            response,
-            expected_agent_id=agent_id,
-            expected_execution_id=execution_id,
-        )
+            # Execute agent invocation asynchronously or synchronously
+            exec_res = agent.execute(request)
+            if asyncio.iscoroutine(exec_res) or hasattr(exec_res, "__await__"):
+                response = _run_coroutine(exec_res)
+            else:
+                response = exec_res
+
+            # Validate agent response
+            self.validator.validate(
+                response,
+                expected_agent_id=agent_id,
+                expected_execution_id=execution_id,
+            )
+            is_successful = True
+        except Exception as exc:
+            from app.ai.agents.contracts import AgentResponse, ExecutionStatus
+
+            response = AgentResponse(
+                execution_id=execution_id,
+                agent_id=agent_id,
+                status=ExecutionStatus.FAILED,
+                result={},
+                error=str(exc),
+            )
+            observations.append(
+                {
+                    "agent_execution_failure": {
+                        "agent_id": agent_id,
+                        "task_id": task_id,
+                        "error": str(exc),
+                    }
+                }
+            )
+            is_successful = False
 
         # Record agent result and complete task
         agent_results = list(state.get("agent_results", []))
@@ -117,12 +141,36 @@ class AgentDispatcher:
 
         completed_tasks = list(state.get("completed_tasks", []))
         task_record = dict(current_task)
-        task_record["status"] = "COMPLETED"
+        task_record["status"] = "COMPLETED" if is_successful else "FAILED"
         completed_tasks.append(task_record)
 
-        return {
+        result_state: dict[str, Any] = {
             "agent_results": agent_results,
             "completed_tasks": completed_tasks,
             "current_task": None,
+            "observations": observations,
             "status": WorkflowStatus.RUNNING,
         }
+
+        # Aggregate updated research context into state context if workspace_id is set
+        if state.get("workspace_id"):
+            from app.ai.workflows.context_adapter import (
+                update_workflow_research_context,
+            )
+
+            temp_state = dict(state)
+            temp_state.update(result_state)
+            try:
+                updated_state = update_workflow_research_context(temp_state)
+                result_state["context"] = updated_state.get("context")
+            except Exception as exc:
+                observations.append(
+                    {
+                        "context_update_failure": {
+                            "task_id": task_id,
+                            "error": str(exc),
+                        }
+                    }
+                )
+
+        return result_state
