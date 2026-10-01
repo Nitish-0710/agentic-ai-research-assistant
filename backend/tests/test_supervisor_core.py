@@ -34,7 +34,7 @@ class MockResearchAgent(BaseAgent):
             agent_id=agent_id,
             name="Mock Research Agent",
             version="1.0.0",
-            capabilities=["web_search", "summarization"],
+            capabilities=["literature_search", "web_search", "summarization", "synthesis", "academic_writing", "citation_validation", ], 
             supported_inputs=["text"],
             supported_outputs=["json"],
             allowed_tools=["search_tool"],
@@ -75,8 +75,10 @@ def test_planner_creates_initial_plan():
     assert update["status"] == WorkflowStatus.RUNNING
     assert "current_plan" in update
     assert update["current_plan"]["goal"] == "Analyze Quantum Computing advancements"
-    assert len(update["pending_tasks"]) == 1
+    assert len(update["pending_tasks"]) >= 2
     assert update["pending_tasks"][0]["task_id"] == "task_1"
+    assert update["pending_tasks"][0]["required_capabilities"] == ["literature_search"]
+    assert update["pending_tasks"][1]["dependencies"] == ["task_1"]
 
 
 def test_planner_idempotent_when_plan_exists():
@@ -153,7 +155,10 @@ def test_supervisor_end_to_end_graph_execution(registry: AgentRegistry):
     final_state = engine.run(initial_state, graph=graph)
 
     # Verify state updates from Planner -> Router -> Agent Execution
-    assert len(final_state["agent_results"]) == 1
-    assert final_state["agent_results"][0].agent_id == "mock_researcher"
-    assert len(final_state["completed_tasks"]) == 1
+    assert len(final_state["agent_results"]) == 4
+    assert all(
+        result.agent_id == "mock_researcher"
+        for result in final_state["agent_results"]
+    )
+    assert len(final_state["completed_tasks"]) == 4
     assert final_state["status"] == WorkflowStatus.COMPLETED
