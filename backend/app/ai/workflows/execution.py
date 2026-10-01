@@ -12,16 +12,35 @@ from app.ai.workflows.state import WorkflowState, WorkflowStatus
 class WorkflowExecutionEngine:
     """Mechanical workflow execution infrastructure managing graph execution,
 
-    iteration stepping, and boundary limits per TDD §19.1, §31.1, and §31.5.
+    iteration stepping, persistence integration, and boundary limits per TDD §19.1, §31.1, and §31.5.
     """
 
     def __init__(
         self,
         checkpointer: WorkflowCheckpointer | None = None,
         max_iterations: int = 10,
+        persistence_service: Any | None = None,
+        session: Any | None = None,
     ) -> None:
-        self.checkpointer = checkpointer
         self.max_iterations = max_iterations
+        if checkpointer is not None:
+            self.checkpointer = checkpointer
+            if persistence_service is not None and getattr(self.checkpointer, "persistence_service", None) is None:
+                self.checkpointer.persistence_service = persistence_service
+        elif persistence_service is not None or session is not None:
+            self.checkpointer = WorkflowCheckpointer(
+                persistence_service=persistence_service, session=session
+            )
+        else:
+            self.checkpointer = None
+
+    def restore_from_checkpoint(
+        self, workflow_id: str, iteration: int | None = None
+    ) -> WorkflowState | None:
+        """Restore a workflow state from its latest valid persisted checkpoint per TDD §54.8."""
+        if self.checkpointer is not None:
+            return self.checkpointer.restore_state(workflow_id, iteration)
+        return None
 
     def run(
         self,

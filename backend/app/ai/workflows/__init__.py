@@ -15,6 +15,7 @@ from app.ai.workflows.graph import (
     create_workflow_graph,
     route_evaluation,
 )
+from app.ai.workflows.persistence import WorkflowPersistenceService
 from app.ai.workflows.state import (
     WorkflowState,
     WorkflowStatus,
@@ -30,6 +31,7 @@ __all__ = [
     "WorkflowCheckpoint",
     "WorkflowCheckpointer",
     "WorkflowExecutionEngine",
+    "WorkflowPersistenceService",
     "WorkflowState",
     "WorkflowStatus",
     "create_initial_workflow_state",
