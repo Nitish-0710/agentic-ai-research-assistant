@@ -24,7 +24,7 @@ export class ApiError extends Error {
 }
 
 /**
- * Standard fetch wrapper handling HTTP status codes, error extraction, and JSON parsing.
+ * Standard fetch wrapper handling HTTP status codes, authorization headers, 204 No Content, error extraction, and JSON parsing.
  */
 export async function apiFetch<T>(
   endpoint: string,
@@ -67,10 +67,14 @@ export async function apiFetch<T>(
       }
 
       if (response.status === 401 && errorMessage.startsWith("HTTP Error 401")) {
-        errorMessage = "Invalid email or password.";
+        errorMessage = "Unauthorized access or session expired.";
       }
 
       throw new ApiError(errorMessage, response.status, errorData);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
     }
 
     return (await response.json()) as T;
@@ -81,12 +85,12 @@ export async function apiFetch<T>(
     if (err instanceof Error) {
       if (err.name === "TypeError" || err.message.includes("fetch")) {
         throw new ApiError(
-          "Unable to connect to the authentication server. Please ensure the backend is running.",
+          "Unable to connect to the backend server. Please ensure the backend is running.",
           0
         );
       }
       throw new ApiError(err.message, 0);
     }
-    throw new ApiError("An unexpected error occurred during authentication.", 0);
+    throw new ApiError("An unexpected error occurred during request.", 0);
   }
 }
