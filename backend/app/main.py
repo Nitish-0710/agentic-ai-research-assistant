@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
+from app.api.routes.workflows import router as workflows_router
 from app.api.routes.workspaces import router as workspaces_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
@@ -50,6 +51,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router, prefix=settings.api_v1_prefix)
     app.include_router(auth_router, prefix=settings.api_v1_prefix)
     app.include_router(workspaces_router, prefix=settings.api_v1_prefix)
+    app.include_router(workflows_router, prefix=settings.api_v1_prefix)
 
     return app
 
