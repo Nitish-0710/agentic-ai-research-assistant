@@ -43,7 +43,9 @@ class WorkflowRepository:
         Fails explicitly if workspace_id is missing or invalid.
         """
         if workspace_id_input is None:
-            raise ValueError("workspace_id is required for persistent workflow operations")
+            raise ValueError(
+                "workspace_id is required for persistent workflow operations"
+            )
         ws_id = to_uuid(workspace_id_input)
         ws = self.session.execute(
             select(WorkspaceModel).where(WorkspaceModel.id == ws_id)
@@ -163,13 +165,19 @@ class WorkflowRepository:
             if not isinstance(task_dict, dict):
                 continue
             task_ref = task_dict.get("task_ref") or task_dict.get("id") or str(uuid4())
-            objective = task_dict.get("objective") or task_dict.get("description") or "Task"
+            objective = (
+                task_dict.get("objective") or task_dict.get("description") or "Task"
+            )
             status = str(task_dict.get("status", "PENDING"))
             priority = int(task_dict.get("priority", 0))
 
-            req_caps = task_dict.get("required_capabilities") or task_dict.get("capabilities")
+            req_caps = task_dict.get("required_capabilities") or task_dict.get(
+                "capabilities"
+            )
             deps = task_dict.get("dependencies")
-            assigned_agent = task_dict.get("assigned_agent_id") or task_dict.get("assigned_agent")
+            assigned_agent = task_dict.get("assigned_agent_id") or task_dict.get(
+                "assigned_agent"
+            )
 
             req_caps_json = json.dumps(req_caps) if req_caps is not None else None
             deps_json = json.dumps(deps) if deps is not None else None
@@ -248,7 +256,11 @@ class WorkflowRepository:
                 AgentRunModel.agent_id == str(agent_id),
             )
 
-        agent_run = self.session.execute(stmt).scalar_one_or_none() if stmt is not None else None
+        agent_run = (
+            self.session.execute(stmt).scalar_one_or_none()
+            if stmt is not None
+            else None
+        )
 
         if agent_run is None:
             agent_run = AgentRunModel(
@@ -341,7 +353,7 @@ class WorkflowRepository:
         """Persist a recoverable CheckpointModel record per TDD §54.8."""
         wf_uuid = to_uuid(workflow_id)
         cp_uuid = to_uuid(checkpoint_id) if checkpoint_id else uuid4()
-        snapshot_json = json.dumps(state_snapshot, default=str)
+        snapshot_json = json.dumps(state_snapshot, default=lambda value: value.__dict__)
 
         stmt = select(CheckpointModel).where(CheckpointModel.id == cp_uuid)
         cp_model = self.session.execute(stmt).scalar_one_or_none()
@@ -376,21 +388,31 @@ class WorkflowRepository:
         """Retrieve a specific checkpoint by iteration, or the latest checkpoint."""
         wf_uuid = to_uuid(workflow_id)
         if iteration is not None:
-            stmt = select(CheckpointModel).where(
-                CheckpointModel.workflow_id == wf_uuid,
-                CheckpointModel.iteration == iteration,
-            ).order_by(CheckpointModel.created_at.desc())
+            stmt = (
+                select(CheckpointModel)
+                .where(
+                    CheckpointModel.workflow_id == wf_uuid,
+                    CheckpointModel.iteration == iteration,
+                )
+                .order_by(CheckpointModel.created_at.desc())
+            )
             return self.session.execute(stmt).scalars().first()
 
-        stmt = select(CheckpointModel).where(
-            CheckpointModel.workflow_id == wf_uuid
-        ).order_by(CheckpointModel.created_at.desc(), CheckpointModel.iteration.desc())
+        stmt = (
+            select(CheckpointModel)
+            .where(CheckpointModel.workflow_id == wf_uuid)
+            .order_by(
+                CheckpointModel.created_at.desc(), CheckpointModel.iteration.desc()
+            )
+        )
         return self.session.execute(stmt).scalars().first()
 
     def list_checkpoints(self, workflow_id: str | UUID) -> list[CheckpointModel]:
         """List all checkpoints for a workflow in chronological order."""
         wf_uuid = to_uuid(workflow_id)
-        stmt = select(CheckpointModel).where(
-            CheckpointModel.workflow_id == wf_uuid
-        ).order_by(CheckpointModel.created_at.asc(), CheckpointModel.iteration.asc())
+        stmt = (
+            select(CheckpointModel)
+            .where(CheckpointModel.workflow_id == wf_uuid)
+            .order_by(CheckpointModel.created_at.asc(), CheckpointModel.iteration.asc())
+        )
         return list(self.session.execute(stmt).scalars().all())

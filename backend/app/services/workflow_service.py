@@ -158,8 +158,13 @@ class WorkflowService:
             session=self.session,
         )
 
-        # 4. Run execution engine through existing LangGraph workflow
-        resulting_state = engine.run(current_state, graph=create_workflow_graph())
+        # 4. Compose runtime dependencies and run execution engine through existing LangGraph workflow
+        from app.ai.orchestrator.registry import get_default_agent_registry
+
+        agent_registry = get_default_agent_registry()
+        resulting_state = engine.run(
+            current_state, graph=create_workflow_graph(agent_registry=agent_registry)
+        )
 
         # 5. Persist final resulting state
         self.persistence_service.persist_workflow_state(resulting_state)

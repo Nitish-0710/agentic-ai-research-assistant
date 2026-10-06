@@ -23,20 +23,26 @@ def default_planner_node(state: WorkflowState) -> dict[str, Any]:
     return Planner().create_initial_plan(state)
 
 
-def default_router_node(state: WorkflowState) -> dict[str, Any]:
+def default_router_node(
+    state: WorkflowState, registry: Any | None = None
+) -> dict[str, Any]:
     """Default router node delegating to AgentRouter per TDD §23."""
-    from app.ai.orchestrator.registry import AgentRegistry
+    from app.ai.orchestrator.registry import get_default_agent_registry
     from app.ai.orchestrator.router import AgentRouter
 
-    return AgentRouter(registry=AgentRegistry()).route_next_task(state)
+    reg = registry if registry is not None else get_default_agent_registry()
+    return AgentRouter(registry=reg).route_next_task(state)
 
 
-def default_agent_execution_node(state: WorkflowState) -> dict[str, Any]:
+def default_agent_execution_node(
+    state: WorkflowState, registry: Any | None = None
+) -> dict[str, Any]:
     """Default agent execution node delegating to AgentDispatcher per TDD §24."""
     from app.ai.orchestrator.dispatch import AgentDispatcher
-    from app.ai.orchestrator.registry import AgentRegistry
+    from app.ai.orchestrator.registry import get_default_agent_registry
 
-    return AgentDispatcher(registry=AgentRegistry()).dispatch_task(state)
+    reg = registry if registry is not None else get_default_agent_registry()
+    return AgentDispatcher(registry=reg).dispatch_task(state)
 
 
 def default_evaluator_node(state: WorkflowState) -> dict[str, Any]:
@@ -88,14 +94,25 @@ def route_evaluation(state: WorkflowState) -> str:
 def create_workflow_graph(
     custom_nodes: dict[str, Callable[[WorkflowState], dict[str, Any]]] | None = None,
     checkpointer: Any = None,
+    agent_registry: Any | None = None,
 ) -> Any:
     """Build and compile the LangGraph workflow execution graph per TDD §20.6
     and §36.5.
     """
+    from app.ai.orchestrator.registry import get_default_agent_registry
+
+    reg = agent_registry if agent_registry is not None else get_default_agent_registry()
+
+    def router_node_handler(state: WorkflowState) -> dict[str, Any]:
+        return default_router_node(state, registry=reg)
+
+    def agent_execution_node_handler(state: WorkflowState) -> dict[str, Any]:
+        return default_agent_execution_node(state, registry=reg)
+
     nodes = {
         PLANNER_NODE: default_planner_node,
-        ROUTER_NODE: default_router_node,
-        AGENT_EXECUTION_NODE: default_agent_execution_node,
+        ROUTER_NODE: router_node_handler,
+        AGENT_EXECUTION_NODE: agent_execution_node_handler,
         EVALUATOR_NODE: default_evaluator_node,
         REPLANNER_NODE: default_replanner_node,
     }

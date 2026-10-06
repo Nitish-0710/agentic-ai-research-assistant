@@ -118,4 +118,46 @@ def register_research_agents(
     tool_registry: Any | None = None,
 ) -> None:
     """Register instances of all four Phase 5 knowledge research agents into registry."""
-    registry.register_research_agents(llm_service=llm_service, tool_registry=tool_registry)
+    registry.register_research_agents(
+        llm_service=llm_service, tool_registry=tool_registry
+    )
+
+
+def get_default_agent_registry() -> AgentRegistry:
+    """Build and return a default configured AgentRegistry populated with research agents,
+
+    ToolRegistry, and LLMService per TDD §21 & §28.
+    """
+    from app.ai.llm.exceptions import LLMConfigurationError
+    from app.ai.llm.service import MockLLMService, get_llm_service
+    from app.ai.tools.academic_search import (
+        AcademicSearchTool,
+        MockAcademicSearchProvider,
+        SemanticScholarSearchProvider,
+    )
+    from app.ai.tools.registry import ToolRegistry
+    from app.core.config import get_settings
+
+    settings = get_settings()
+
+    if settings.semantic_scholar_api_key and settings.semantic_scholar_api_key.strip():
+        search_provider = SemanticScholarSearchProvider(
+            api_key=settings.semantic_scholar_api_key.strip()
+        )
+    else:
+        search_provider = MockAcademicSearchProvider()
+
+    tool_registry = ToolRegistry()
+    tool_registry.register(AcademicSearchTool(provider=search_provider))
+
+    try:
+        llm_service = get_llm_service()
+    except LLMConfigurationError:
+        llm_service = MockLLMService()
+
+    registry = AgentRegistry()
+    registry.register_research_agents(
+        llm_service=llm_service,
+        tool_registry=tool_registry,
+    )
+    return registry
