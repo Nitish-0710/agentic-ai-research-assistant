@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from app.ai.agents.contracts import AgentRequest
@@ -40,10 +41,12 @@ class AgentDispatcher:
         registry: AgentRegistry,
         validator: OutputValidator | None = None,
         context_manager: ProjectContextManager | None = None,
+        max_retries: int = 1,
     ) -> None:
         self.registry = registry
         self.validator = validator or OutputValidator()
         self.context_manager = context_manager
+        self.max_retries = max_retries
 
     def dispatch_task(self, state: WorkflowState) -> dict[str, Any]:
         """Construct AgentRequest, execute assigned agent, validate response, and update state
@@ -128,6 +131,17 @@ class AgentDispatcher:
         if allowed_tools is None and hasattr(agent, "definition"):
             allowed_tools = getattr(agent.definition, "allowed_tools", [])
 
+        ws_root = str(context_payload.metadata.get("workspace_root") or "").strip()
+        if ws_root and not context_payload.metadata.get("workspace_tree"):
+            try:
+                from app.ai.tools.workspace_tools import build_workspace_tree_summary
+
+                tree_summary = build_workspace_tree_summary(ws_root)
+                if tree_summary:
+                    context_payload.metadata["workspace_tree"] = tree_summary
+            except Exception:
+                pass
+
         request = AgentRequest(
             workflow_id=workflow_id,
             task_id=task_id,
@@ -140,26 +154,38 @@ class AgentDispatcher:
         )
 
         observations = list(state.get("observations", []))
+        api_calls_count = int(state.get("api_calls_count", 0))
+        total_tokens_used = int(state.get("total_tokens_used", 0))
 
-        try:
-            if hasattr(agent, "validate_request"):
-                agent.validate_request(request)
+        last_exc: Exception | None = None
+        response: Any = None
+        is_successful = False
 
-            # Execute agent invocation asynchronously or synchronously
-            exec_res = agent.execute(request)
-            if asyncio.iscoroutine(exec_res) or hasattr(exec_res, "__await__"):
-                response = _run_coroutine(exec_res)
-            else:
-                response = exec_res
+        for attempt in range(self.max_retries + 1):
+            try:
+                if hasattr(agent, "validate_request"):
+                    agent.validate_request(request)
 
-            # Validate agent response
-            self.validator.validate(
-                response,
-                expected_agent_id=agent_id,
-                expected_execution_id=execution_id,
-            )
-            is_successful = True
-        except Exception as exc:
+                api_calls_count += 1
+                exec_res = agent.execute(request)
+                if asyncio.iscoroutine(exec_res) or hasattr(exec_res, "__await__"):
+                    response = _run_coroutine(exec_res)
+                else:
+                    response = exec_res
+
+                self.validator.validate(
+                    response,
+                    expected_agent_id=agent_id,
+                    expected_execution_id=execution_id,
+                )
+                is_successful = True
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    time.sleep(0.5 * (2**attempt))
+
+        if not is_successful:
             from app.ai.agents.contracts import AgentResponse, ExecutionStatus
 
             response = AgentResponse(
@@ -167,18 +193,21 @@ class AgentDispatcher:
                 agent_id=agent_id,
                 status=ExecutionStatus.FAILED,
                 result={},
-                error=str(exc),
+                error=str(last_exc),
             )
             observations.append(
                 {
                     "agent_execution_failure": {
                         "agent_id": agent_id,
                         "task_id": task_id,
-                        "error": str(exc),
+                        "error": str(last_exc),
                     }
                 }
             )
-            is_successful = False
+        else:
+            usage = getattr(response, "usage", None)
+            if isinstance(usage, dict):
+                total_tokens_used += int(usage.get("total_tokens") or 0)
 
         # Record agent result and complete task
         agent_results = list(state.get("agent_results", []))
@@ -195,7 +224,27 @@ class AgentDispatcher:
             "current_task": None,
             "observations": observations,
             "status": WorkflowStatus.RUNNING,
+            "api_calls_count": api_calls_count,
+            "total_tokens_used": total_tokens_used,
         }
+
+        res_dict = getattr(response, "result", None)
+        if is_successful and isinstance(res_dict, dict) and res_dict.get("proposed_command"):
+            cmd = str(res_dict["proposed_command"])
+            cwd = str(res_dict.get("cwd") or ws_root or "")
+            reason = str(res_dict.get("command_reason") or "Gather empirical results from workspace")
+            result_state["status"] = WorkflowStatus.WAITING_FOR_USER
+            result_state["awaiting_approval_reason"] = str(
+                res_dict.get("approval_reason")
+                or f"Permission requested to run `{cmd}` in `{cwd}`: {reason}"
+            )
+            result_state["pending_approval"] = {
+                "type": "command_execution",
+                "command": cmd,
+                "cwd": cwd,
+                "reason": reason,
+                "task_id": task_id,
+            }
 
         # Aggregate updated research context into state context if workspace_id is set
         if state.get("workspace_id"):

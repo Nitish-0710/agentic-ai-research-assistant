@@ -38,9 +38,12 @@ class AgentRegistry:
         self,
         llm_service: LLMService | None = None,
         tool_registry: ToolRegistry | None = None,
+        fast_llm_service: LLMService | None = None,
+        writer_llm_service: LLMService | None = None,
     ) -> None:
         """Register instances of research, outline, and writing specialized agents."""
         from app.ai.agents.citation import CitationAgent
+        from app.ai.agents.codebase_analysis import CodebaseAnalysisAgent
         from app.ai.agents.conference import ConferenceAgent
         from app.ai.agents.journal import JournalAgent
         from app.ai.agents.literature_review import LiteratureReviewAgent
@@ -51,18 +54,24 @@ class AgentRegistry:
         from app.ai.agents.reviewer import ReviewerAgent
         from app.ai.agents.writing import WritingAgent
 
+        fast_llm = fast_llm_service or llm_service
+        writer_llm = writer_llm_service or llm_service
+
         self.register(
-            LiteratureSearchAgent(llm_service=llm_service, tool_registry=tool_registry)
+            CodebaseAnalysisAgent(llm_service=fast_llm, tool_registry=tool_registry)
         )
-        self.register(PaperAnalysisAgent(llm_service=llm_service))
-        self.register(LiteratureReviewAgent(llm_service=llm_service))
-        self.register(ResearchGapAgent(llm_service=llm_service))
-        self.register(OutlineAgent(llm_service=llm_service))
-        self.register(WritingAgent(llm_service=llm_service))
-        self.register(CitationAgent(llm_service=llm_service))
-        self.register(ConferenceAgent(llm_service=llm_service))
-        self.register(JournalAgent(llm_service=llm_service))
-        self.register(ReviewerAgent(llm_service=llm_service))
+        self.register(
+            LiteratureSearchAgent(llm_service=fast_llm, tool_registry=tool_registry)
+        )
+        self.register(PaperAnalysisAgent(llm_service=fast_llm))
+        self.register(LiteratureReviewAgent(llm_service=writer_llm))
+        self.register(ResearchGapAgent(llm_service=writer_llm))
+        self.register(OutlineAgent(llm_service=writer_llm))
+        self.register(WritingAgent(llm_service=writer_llm))
+        self.register(CitationAgent(llm_service=fast_llm))
+        self.register(ConferenceAgent(llm_service=writer_llm))
+        self.register(JournalAgent(llm_service=writer_llm))
+        self.register(ReviewerAgent(llm_service=writer_llm))
 
     def unregister(self, agent_id: str) -> bool:
         """Unregister an agent by ID. Returns True if removed, False otherwise."""
@@ -128,36 +137,97 @@ def get_default_agent_registry() -> AgentRegistry:
 
     ToolRegistry, and LLMService per TDD §21 & §28.
     """
+    import os
+
     from app.ai.llm.exceptions import LLMConfigurationError
-    from app.ai.llm.service import MockLLMService, get_llm_service
+    from app.ai.llm.service import (
+        MockLLMService,
+        OllamaLLMService,
+        get_llm_service,
+        is_ollama_available,
+    )
     from app.ai.tools.academic_search import (
         AcademicSearchTool,
+        ArxivSearchProvider,
+        CompositeAcademicSearchProvider,
+        CrossRefSearchProvider,
         MockAcademicSearchProvider,
+        OpenAlexSearchProvider,
         SemanticScholarSearchProvider,
     )
     from app.ai.tools.registry import ToolRegistry
     from app.core.config import get_settings
 
     settings = get_settings()
+    allow_mock_fallback = bool(
+        os.getenv("PYTEST_CURRENT_TEST") or os.getenv("ALLOW_MOCK_FALLBACK") == "1"
+    )
 
+    live_providers = []
     if settings.semantic_scholar_api_key and settings.semantic_scholar_api_key.strip():
-        search_provider = SemanticScholarSearchProvider(
-            api_key=settings.semantic_scholar_api_key.strip()
+        live_providers.append(
+            SemanticScholarSearchProvider(
+                api_key=settings.semantic_scholar_api_key.strip()
+            )
         )
-    else:
-        search_provider = MockAcademicSearchProvider()
+    live_providers.extend(
+        [
+            OpenAlexSearchProvider(),
+            ArxivSearchProvider(),
+            CrossRefSearchProvider(),
+        ]
+    )
+    search_provider = CompositeAcademicSearchProvider(
+        providers=live_providers,
+        fallback_provider=MockAcademicSearchProvider() if allow_mock_fallback else None,
+    )
+
+    from app.ai.tools.command_runner import WorkspaceCommandTool
+    from app.ai.tools.workspace_tools import (
+        WorkspaceReadFileTool,
+        WorkspaceSearchCodeTool,
+        WorkspaceTreeTool,
+    )
 
     tool_registry = ToolRegistry()
     tool_registry.register(AcademicSearchTool(provider=search_provider))
+    tool_registry.register(WorkspaceTreeTool())
+    tool_registry.register(WorkspaceReadFileTool())
+    tool_registry.register(WorkspaceSearchCodeTool())
+    tool_registry.register(WorkspaceCommandTool())
 
+    fast_llm = None
+    writer_llm = None
     try:
         llm_service = get_llm_service()
     except LLMConfigurationError:
-        llm_service = MockLLMService()
+        if is_ollama_available(settings.ollama_base_url):
+            fast_llm = OllamaLLMService(
+                model_name=settings.ollama_coordinator_model,
+                base_url=settings.ollama_base_url,
+                temperature=settings.llm_temperature,
+                num_ctx=settings.ollama_num_ctx,
+            )
+            writer_llm = OllamaLLMService(
+                model_name=settings.ollama_writer_model,
+                base_url=settings.ollama_base_url,
+                temperature=settings.llm_temperature,
+                num_ctx=settings.ollama_num_ctx,
+            )
+            llm_service = writer_llm
+        elif allow_mock_fallback:
+            llm_service = MockLLMService()
+        else:
+            raise LLMConfigurationError(
+                "No LLM provider available. Please start Ollama (http://localhost:11434) "
+                "or configure OPENAI_API_KEY / ANTHROPIC_API_KEY."
+            )
 
     registry = AgentRegistry()
     registry.register_research_agents(
         llm_service=llm_service,
         tool_registry=tool_registry,
+        fast_llm_service=fast_llm,
+        writer_llm_service=writer_llm,
     )
     return registry

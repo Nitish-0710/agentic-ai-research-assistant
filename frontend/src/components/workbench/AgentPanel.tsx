@@ -7,9 +7,12 @@ import {
   IconChevronRight,
   IconClose,
   IconFolder,
+  IconList,
   IconPlus,
+  IconSearch,
   IconSend,
   IconSparkles,
+  IconTrash,
   IconUser,
   IconWarning,
 } from "../icons/SvgIcons";
@@ -27,6 +30,8 @@ interface ChatMessage {
 }
 
 const AGENT_LABELS: Record<string, string> = {
+  codebase_analysis_agent: "Codebase Analysis",
+  workspace_execution_tool: "Command Output",
   literature_search_agent: "Literature Search",
   paper_analysis_agent: "Paper Analysis",
   literature_review_agent: "Literature Review",
@@ -40,6 +45,10 @@ const AGENT_LABELS: Record<string, string> = {
 };
 
 function formatAgentOutput(item: AgentResultItem): string {
+  if (item.error) {
+    return `Error: ${item.error}`;
+  }
+
   const res = item.result || {};
 
   if (item.agent_id === "literature_search_agent" && Array.isArray(res.papers)) {
@@ -62,6 +71,7 @@ function formatAgentOutput(item: AgentResultItem): string {
   }
 
   const textCandidates = [
+    res.written_text,
     res.content,
     res.draft,
     res.text,
@@ -82,12 +92,15 @@ function formatAgentOutput(item: AgentResultItem): string {
     }
   }
 
-  if (Array.isArray(res.reference_entries) && res.reference_entries.length > 0) {
-    return res.reference_entries.join("\n");
+  if (typeof res.command === "string" && res.command.trim()) {
+    const exitCode = res.exit_code !== undefined ? ` (exit ${String(res.exit_code)})` : "";
+    const stdout = typeof res.stdout === "string" && res.stdout.trim() ? `\n\n${res.stdout.trim()}` : "";
+    const stderr = typeof res.stderr === "string" && res.stderr.trim() ? `\n\n[stderr]\n${res.stderr.trim()}` : "";
+    return `$ ${res.command}${exitCode}${stdout}${stderr}`;
   }
 
-  if (item.error) {
-    return `Error: ${item.error}`;
+  if (Array.isArray(res.reference_entries) && res.reference_entries.length > 0) {
+    return res.reference_entries.join("\n");
   }
 
   return "Completed.";
@@ -117,10 +130,17 @@ function workflowToMessages(
 export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
   const {
     activeWorkflow,
+    workflowList,
     isExecuting,
     workflowError,
     createWorkflow,
     executeWorkflow,
+    pauseWorkflow,
+    resumeWorkflow,
+    cancelWorkflow,
+    fetchWorkflows,
+    selectWorkflow,
+    deleteWorkflow,
     clearWorkflowError,
     clearActiveWorkflow,
   } = useWorkflow();
@@ -130,7 +150,34 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
   const [promptText, setPromptText] = useState("");
   const [pastMessages, setPastMessages] = useState<ChatMessage[]>([]);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+
+  // Search, Accordion, and Chat History UI states
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const handleCopyMessage = async (msgId: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedMsgId(msgId);
+      setTimeout(() => {
+        setCopiedMsgId((prev) => (prev === msgId ? null : prev));
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
+  const toggleAccordion = (msgId: string) => {
+    setCollapsedIds((prev) => ({
+      ...prev,
+      [msgId]: !prev[msgId],
+    }));
+  };
 
   const chatHistory = useMemo<ChatMessage[]>(() => {
     const currentMsgs = activeWorkflow
@@ -162,9 +209,31 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
     return combined;
   }, [pastMessages, activeWorkflow, pendingPrompt]);
 
+  const filteredMessages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return chatHistory;
+    return chatHistory.filter(
+      (m) =>
+        m.content.toLowerCase().includes(q) ||
+        m.senderLabel.toLowerCase().includes(q)
+    );
+  }, [chatHistory, searchQuery]);
+
+  const filteredChats = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return workflowList;
+    return workflowList.filter(
+      (w) =>
+        w.goal.toLowerCase().includes(q) ||
+        w.status.toLowerCase().includes(q)
+    );
+  }, [workflowList, searchQuery]);
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatHistory.length, isExecuting]);
+    if (!isHistoryOpen) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [chatHistory.length, isExecuting, isHistoryOpen]);
 
   if (!isOpen) {
     return (
@@ -188,7 +257,23 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
     clearActiveWorkflow();
     setPastMessages([]);
     setPendingPrompt(null);
+    setIsHistoryOpen(false);
     clearWorkflowError();
+  };
+
+  const handleToggleHistory = () => {
+    const next = !isHistoryOpen;
+    setIsHistoryOpen(next);
+    if (next) {
+      void fetchWorkflows();
+    }
+  };
+
+  const handleSelectChat = async (workflowId: string) => {
+    setPastMessages([]);
+    setPendingPrompt(null);
+    setIsHistoryOpen(false);
+    await selectWorkflow(workflowId);
   };
 
   const handleSubmitGoal = async () => {
@@ -197,6 +282,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
 
     clearWorkflowError();
     setPromptText("");
+    setIsHistoryOpen(false);
 
     if (activeWorkflow) {
       const snapshot = workflowToMessages(
@@ -245,11 +331,36 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
           <IconSparkles size={18} className="runtime-icon" />
           <div className="title-text-wrap">
             <span className="panel-title">Agent</span>
-            <span className="panel-subtitle">Research Chat</span>
+            <span className="panel-subtitle">
+              {isHistoryOpen ? "All Chats" : "Research Chat"}
+            </span>
           </div>
         </div>
 
         <div className="header-actions">
+          <button
+            className={`action-icon-btn ${isSearchOpen ? "active-filter-btn" : ""}`}
+            onClick={() => {
+              setIsSearchOpen((prev) => !prev);
+              if (isSearchOpen) setSearchQuery("");
+            }}
+            title="Search in Agent Panel"
+            type="button"
+            aria-label="Search in Agent Panel"
+          >
+            <IconSearch size={14} />
+          </button>
+
+          <button
+            className={`action-icon-btn ${isHistoryOpen ? "active-filter-btn" : ""}`}
+            onClick={handleToggleHistory}
+            title="Chat History"
+            type="button"
+            aria-label="Chat History"
+          >
+            <IconList size={14} />
+          </button>
+
           <button
             className="action-icon-btn"
             onClick={handleNewChat}
@@ -282,7 +393,24 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
         </strong>
       </div>
 
-      {/* Chat History */}
+      {/* Optional Search Bar */}
+      {isSearchOpen && (
+        <div className="agent-search-bar" style={{ padding: "6px 10px", borderBottom: "1px solid var(--border-color)" }}>
+          <input
+            type="text"
+            className="form-input"
+            style={{ width: "100%", padding: "4px 8px", fontSize: "0.8rem" }}
+            placeholder={
+              isHistoryOpen ? "Search chats..." : "Search agent responses..."
+            }
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            autoFocus
+          />
+        </div>
+      )}
+
+      {/* Body: Either Chat History List OR Active Chat */}
       <div className="agent-panel-body-scrollable">
         {workflowError && (
           <div className="agent-error-banner">
@@ -302,50 +430,259 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
           </div>
         )}
 
-        <div className="agent-trajectory-stream">
-          {chatHistory.length === 0 && !isExecuting ? (
-            <div className="empty-agent-state">
-              <IconSparkles size={28} className="empty-sparkle-icon" />
-              <h4>Research Assistant Ready</h4>
-              <p>
-                Type a prompt below to start a research chat. You can ask follow-up questions to extend the conversation.
-              </p>
-            </div>
-          ) : (
-            chatHistory.map((msg) => (
-              <div
-                key={msg.id}
-                className={`stream-message ${
-                  msg.role === "user" ? "message-user" : "message-assistant"
-                }`}
-              >
+        {isHistoryOpen ? (
+          <div className="agent-history-list" style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8 }}>
+            {filteredChats.length === 0 ? (
+              <div className="empty-agent-state">
+                <p>No chats found for this workspace.</p>
+              </div>
+            ) : (
+              filteredChats.map((wf) => {
+                const isActive = activeWorkflow?.workflow_id === wf.workflow_id;
+                return (
+                  <div
+                    key={wf.workflow_id}
+                    className={`stream-message ${isActive ? "message-user" : "message-assistant"}`}
+                    style={{
+                      display: "flex",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      cursor: "pointer",
+                      padding: "8px 10px",
+                    }}
+                    onClick={() => void handleSelectChat(wf.workflow_id)}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: "0.82rem",
+                          fontWeight: 500,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={wf.goal}
+                      >
+                        {wf.goal}
+                      </div>
+                      <div style={{ fontSize: "0.7rem", opacity: 0.7 }}>
+                        {wf.status}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="action-icon-btn"
+                      title="Delete Chat"
+                      aria-label="Delete Chat"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deleteWorkflow(wf.workflow_id);
+                      }}
+                    >
+                      <IconTrash size={13} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : (
+          <div className="agent-trajectory-stream">
+            {filteredMessages.length === 0 && !isExecuting ? (
+              <div className="empty-agent-state">
+                <IconSparkles size={28} className="empty-sparkle-icon" />
+                <h4>
+                  {searchQuery ? "No Matching Messages" : "Research Assistant Ready"}
+                </h4>
+                <p>
+                  {searchQuery
+                    ? "Try a different search term."
+                    : "Type a prompt below to start a research chat. You can ask follow-up questions to extend the conversation."}
+                </p>
+              </div>
+            ) : (
+              filteredMessages.map((msg) => {
+                const isCollapsed = Boolean(collapsedIds[msg.id]);
+                const isAssistant = msg.role === "assistant";
+                return (
+                  <div
+                    key={msg.id}
+                    className={`stream-message ${
+                      msg.role === "user" ? "message-user" : "message-assistant"
+                    }`}
+                  >
+                    <div
+                      className="message-header"
+                      style={isAssistant ? { cursor: "pointer" } : undefined}
+                      onClick={isAssistant ? () => toggleAccordion(msg.id) : undefined}
+                    >
+                      {isAssistant && (
+                        <span style={{ fontSize: "0.7rem", opacity: 0.75, marginRight: 2 }}>
+                          {isCollapsed ? "▶" : "▼"}
+                        </span>
+                      )}
+                      {msg.role === "user" ? (
+                        <IconUser size={14} className="sender-avatar" />
+                      ) : (
+                        <IconSparkles size={14} className="sender-avatar" />
+                      )}
+                      <span className="sender-name">{msg.senderLabel}</span>
+                      {isAssistant && (
+                        <button
+                          type="button"
+                          className="action-icon-btn"
+                          style={{ marginLeft: "auto", fontSize: "0.72rem", padding: "2px 6px" }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCopyMessage(msg.id, msg.content);
+                          }}
+                          title="Copy response"
+                        >
+                          {copiedMsgId === msg.id ? "Copied!" : "Copy"}
+                        </button>
+                      )}
+                    </div>
+                    {!isCollapsed && (
+                      <div className="message-body chat-prewrap">{msg.content}</div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+
+            {isExecuting && (
+              <div className="stream-message message-assistant">
                 <div className="message-header">
-                  {msg.role === "user" ? (
-                    <IconUser size={14} className="sender-avatar" />
-                  ) : (
-                    <IconSparkles size={14} className="sender-avatar" />
-                  )}
-                  <span className="sender-name">{msg.senderLabel}</span>
+                  <IconSparkles size={14} className="sender-avatar" />
+                  <span className="sender-name">Research Assistant</span>
                 </div>
-                <div className="message-body chat-prewrap">{msg.content}</div>
+                <div className="message-body">
+                  <LoadingSpinner
+                    size="small"
+                    label={
+                      activeWorkflow?.completed_tasks?.length
+                        ? `Researching... (${activeWorkflow.completed_tasks.length} step(s) done)`
+                        : "Researching... (local Ollama may take ~30-60s per step)"
+                    }
+                  />
+                  <div className="assistant-card-actions" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="button-secondary-compact"
+                      onClick={() => void pauseWorkflow()}
+                    >
+                      Pause
+                    </button>
+                    <button
+                      type="button"
+                      className="button-secondary-compact"
+                      onClick={() => void cancelWorkflow()}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               </div>
-            ))
-          )}
+            )}
 
-          {isExecuting && (
-            <div className="stream-message message-assistant">
-              <div className="message-header">
-                <IconSparkles size={14} className="sender-avatar" />
-                <span className="sender-name">Research Assistant</span>
-              </div>
-              <div className="message-body">
-                <LoadingSpinner size="small" label="Researching..." />
-              </div>
-            </div>
-          )}
+            {!isExecuting &&
+              activeWorkflow &&
+              activeWorkflow.status === "FAILED" && (
+                <div className="stream-message message-assistant">
+                  <div className="message-header">
+                    <IconWarning size={14} className="sender-avatar" />
+                    <span className="sender-name">Execution Stopped</span>
+                  </div>
+                  <div className="message-body chat-prewrap">
+                    {activeWorkflow.observations?.length
+                      ? activeWorkflow.observations
+                          .map((o) =>
+                            typeof o === "string"
+                              ? o
+                              : JSON.stringify(o, null, 2)
+                          )
+                          .join("\n")
+                      : "The workflow failed before producing results."}
+                  </div>
+                </div>
+              )}
 
-          <div ref={messagesEndRef} />
-        </div>
+            {!isExecuting &&
+              activeWorkflow &&
+              (activeWorkflow.status === "PAUSED" ||
+                activeWorkflow.status === "WAITING_FOR_USER") && (
+                <div className="stream-message message-assistant">
+                  <div className="message-header">
+                    <IconSparkles size={14} className="sender-avatar" />
+                    <span className="sender-name">
+                      {activeWorkflow.status === "WAITING_FOR_USER"
+                        ? "Approval Required"
+                        : "Paused"}
+                    </span>
+                  </div>
+                  <div className="message-body">
+                    {activeWorkflow.status === "WAITING_FOR_USER" && (
+                      <div className="chat-prewrap" style={{ marginBottom: 8 }}>
+                        {activeWorkflow.pending_approval?.command ? (
+                          <>
+                            <div>
+                              <strong>Command:</strong>{" "}
+                              <code>{activeWorkflow.pending_approval.command}</code>
+                            </div>
+                            {activeWorkflow.pending_approval.cwd && (
+                              <div>
+                                <strong>Directory:</strong>{" "}
+                                <code>{activeWorkflow.pending_approval.cwd}</code>
+                              </div>
+                            )}
+                            {activeWorkflow.pending_approval.reason && (
+                              <div>
+                                <strong>Reason:</strong>{" "}
+                                {activeWorkflow.pending_approval.reason}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          activeWorkflow.awaiting_approval_reason ||
+                          "The agent needs your permission to continue."
+                        )}
+                      </div>
+                    )}
+                    <div className="assistant-card-actions">
+                      <button
+                        type="button"
+                        className="button-primary-compact"
+                        onClick={() => void resumeWorkflow(true)}
+                      >
+                        {activeWorkflow.status === "WAITING_FOR_USER"
+                          ? activeWorkflow.pending_approval?.command
+                            ? "Approve & Run"
+                            : "Approve & Continue"
+                          : "Resume"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button-secondary-compact"
+                        onClick={() =>
+                          activeWorkflow.status === "WAITING_FOR_USER"
+                            ? void resumeWorkflow(false)
+                            : void cancelWorkflow()
+                        }
+                      >
+                        {activeWorkflow.status === "WAITING_FOR_USER"
+                          ? "Deny"
+                          : "Cancel"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            <div ref={messagesEndRef} />
+          </div>
+        )}
       </div>
 
       {/* Bottom Chat Input */}

@@ -1,7 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
 
+from app.ai.workflows.runtime_manager import get_workflow_runtime_manager
 from app.api.dependencies.auth import get_current_user
 from app.api.dependencies.workflow import get_workflow_service
 from app.models.user import UserModel
@@ -10,13 +12,29 @@ from app.schemas.workflow import (
     CheckpointRead,
     WorkflowCreateRequest,
     WorkflowExecuteRequest,
+    WorkflowListResponse,
     WorkflowRead,
     WorkflowRestoreRequest,
+    WorkflowResumeRequest,
+    WorkflowSummary,
     serialize_workflow_state,
 )
 from app.services.workflow_service import WorkflowService
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
+
+
+@router.get("", response_model=WorkflowListResponse)
+def list_workflows(
+    workspace_id: UUID = Query(...),
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowListResponse:
+    """List all workflows/chats for a workspace."""
+    items = service.list_workflows(current_user=current_user, workspace_id=workspace_id)
+    return WorkflowListResponse(
+        items=[WorkflowSummary.model_validate(item) for item in items]
+    )
 
 
 @router.post("", response_model=WorkflowRead, status_code=status.HTTP_201_CREATED)
@@ -48,9 +66,70 @@ def execute_workflow(
         current_user=current_user,
         workflow_id=workflow_id,
         max_iterations=payload.max_iterations,
+        background=payload.background,
     )
     serialized = serialize_workflow_state(state)
     return WorkflowRead.model_validate(serialized)
+
+
+@router.post("/{workflow_id}/pause", response_model=WorkflowRead)
+def pause_workflow(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowRead:
+    """Pause a running workflow at the next safe iteration boundary."""
+    state = service.pause_workflow(current_user=current_user, workflow_id=workflow_id)
+    return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
+@router.post("/{workflow_id}/resume", response_model=WorkflowRead)
+def resume_workflow(
+    workflow_id: UUID,
+    payload: WorkflowResumeRequest = WorkflowResumeRequest(),
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowRead:
+    """Resume a paused or WAITING_FOR_USER workflow."""
+    state = service.resume_workflow(
+        current_user=current_user,
+        workflow_id=workflow_id,
+        approved=payload.approved,
+        user_input=payload.user_input,
+        max_iterations=payload.max_iterations,
+        background=payload.background,
+    )
+    return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
+@router.post("/{workflow_id}/cancel", response_model=WorkflowRead)
+def cancel_workflow(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowRead:
+    """Cancel an active or paused workflow."""
+    state = service.cancel_workflow(current_user=current_user, workflow_id=workflow_id)
+    return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
+@router.get("/{workflow_id}/events")
+async def stream_workflow_events(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> StreamingResponse:
+    """Stream real-time Server-Sent Events (SSE) for a workflow execution."""
+    service.get_workflow(current_user=current_user, workflow_id=workflow_id)
+    runtime_mgr = get_workflow_runtime_manager()
+    return StreamingResponse(
+        runtime_mgr.stream_events(str(workflow_id)),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @router.get("/{workflow_id}", response_model=WorkflowRead)
@@ -66,6 +145,16 @@ def get_workflow(
     )
     serialized = serialize_workflow_state(state)
     return WorkflowRead.model_validate(serialized)
+
+
+@router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workflow(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> None:
+    """Delete a workflow/chat permanently."""
+    service.delete_workflow(current_user=current_user, workflow_id=workflow_id)
 
 
 @router.get("/{workflow_id}/checkpoints", response_model=CheckpointListResponse)

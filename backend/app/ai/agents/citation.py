@@ -340,17 +340,20 @@ class CitationAgent(BaseAgent):
             if request.context.sources:
                 for s in request.context.sources:
                     if isinstance(s, dict):
-                        sources.append(s)
+                        title_val = str(s.get("title") or "").strip()
+                        if title_val and title_val not in {"[Untitled]", "[Untitled Document]"}:
+                            sources.append(s)
                     elif isinstance(s, str) and s.strip():
                         sources.append({"title": s.strip()})
             if not sources and request.context.documents:
                 for doc in request.context.documents:
                     if isinstance(doc, dict):
+                        title_val = str(doc.get("title") or "").strip()
+                        if not title_val:
+                            continue
                         sources.append(
                             {
-                                "title": doc.get("title")
-                                or doc.get("name")
-                                or "[Untitled Document]",
+                                "title": title_val,
                                 "authors": doc.get("authors") or doc.get("author") or [],
                                 "year": doc.get("year") or doc.get("date"),
                                 "venue": doc.get("venue") or doc.get("journal"),

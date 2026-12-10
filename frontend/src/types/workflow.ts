@@ -59,6 +59,14 @@ export interface WorkflowStateRead {
   observations: Record<string, unknown>[];
   evaluations: EvaluationRecord[];
   context?: Record<string, unknown> | null;
+  awaiting_approval_reason?: string | null;
+  pending_approval?: {
+    type?: string;
+    command?: string;
+    cwd?: string;
+    reason?: string;
+    task_id?: string;
+  } | null;
 }
 
 export interface CheckpointItem {
@@ -72,4 +80,17 @@ export interface CheckpointItem {
 
 export interface CheckpointListResponse {
   items: CheckpointItem[];
+}
+
+export interface WorkflowSummaryItem {
+  workflow_id: string;
+  workspace_id: string;
+  goal: string;
+  status: string;
+  iteration: number;
+  created_at?: string;
+}
+
+export interface WorkflowListResponse {
+  items: WorkflowSummaryItem[];
 }

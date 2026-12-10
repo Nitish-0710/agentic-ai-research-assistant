@@ -65,6 +65,7 @@ class DocumentParser:
         elif document.document_type in {
             SupportedDocumentType.TXT,
             SupportedDocumentType.MD,
+            SupportedDocumentType.CODE,
         }:
             return self._parse_text(raw_bytes, document)
         else:

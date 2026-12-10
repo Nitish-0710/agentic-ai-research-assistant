@@ -25,6 +25,7 @@ def test_workflow_status_enum_values():
         "EVALUATING",
         "REPLANNING",
         "PAUSED",
+        "WAITING_FOR_USER",
         "COMPLETED",
         "CANCELLED",
         "FAILED",

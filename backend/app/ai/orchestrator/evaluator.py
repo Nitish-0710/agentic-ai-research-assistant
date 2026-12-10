@@ -1,18 +1,79 @@
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import json
+import logging
 from typing import Any
 
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 
+logger = logging.getLogger(__name__)
+
+
+def _run_async(coro: Any) -> Any:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None and loop.is_running():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
+
 
 class Evaluator:
     """Workflow-level progress and goal completion evaluator per TDD §33 and §38."""
+
+    def __init__(self, llm_service: Any | None = None) -> None:
+        self.llm_service = llm_service
+
+    def _evaluate_with_llm(
+        self, goal: str, success_criteria: list[str], evidence_texts: list[str]
+    ) -> dict[str, Any] | None:
+        if self.llm_service is None or getattr(self.llm_service, "provider", "") in {
+            "mock",
+            "stub",
+            "fake",
+            "test",
+        }:
+            return None
+
+        evidence_preview = "\n---\n".join(evidence_texts[:6])[:3000]
+        prompt = (
+            "Evaluate if the research goal and success criteria are satisfied by the evidence.\n"
+            "Return ONLY JSON with keys: goal_completed (bool), requires_replanning (bool), "
+            "needs_user_input (bool), recommendation (string).\n"
+            f"Goal: {goal}\n"
+            f"Success criteria: {success_criteria}\n"
+            f"Evidence:\n{evidence_preview}"
+        )
+        try:
+            from app.ai.llm.service import extract_json_from_llm
+
+            response = _run_async(
+                self.llm_service.generate_text(
+                    prompt=prompt,
+                    system_prompt="You are a strict research workflow evaluator. Output valid JSON only.",
+                )
+            )
+            parsed = extract_json_from_llm(response)
+            if isinstance(parsed, dict) and "goal_completed" in parsed:
+                return parsed
+        except Exception as exc:
+            logger.warning("LLM evaluation failed; falling back to heuristic evaluator: %s", exc)
+        return None
 
     def evaluate(self, state: WorkflowState) -> dict[str, Any]:
         """Evaluate workflow state against success criteria, task outcomes, and evidence
 
         per TDD §33.4, §38.4, and Phase 9.3 requirements.
         """
+        if state.get("status") == WorkflowStatus.WAITING_FOR_USER:
+            return {
+                "status": WorkflowStatus.WAITING_FOR_USER,
+            }
+
         goal = state.get("goal", "")
         success_criteria = list(state.get("success_criteria", []))
         completed_tasks = list(state.get("completed_tasks", []))
@@ -178,14 +239,26 @@ class Evaluator:
             requires_replanning = False
         else:
             # All tasks in the current plan have been processed
-            if all_criteria_met and (
-                len(completed_tasks) > 0 or successful_executions_count > 0
-            ):
+            prior_evals = state.get("evaluations", [])
+            if len(prior_evals) >= 4 and successful_executions_count > 0:
+                # Cap replanning loops after multiple evaluation cycles when results exist
                 goal_completed = True
                 requires_replanning = False
             else:
-                goal_completed = False
-                requires_replanning = True
+                llm_verdict = self._evaluate_with_llm(goal, success_criteria, evidence_texts)
+                if llm_verdict is not None:
+                    goal_completed = bool(llm_verdict.get("goal_completed", True))
+                    requires_replanning = bool(
+                        llm_verdict.get("requires_replanning", False)
+                    ) and not goal_completed
+                elif all_criteria_met and (
+                    len(completed_tasks) > 0 or successful_executions_count > 0
+                ):
+                    goal_completed = True
+                    requires_replanning = False
+                else:
+                    goal_completed = False
+                    requires_replanning = True
 
         eval_record = {
             "goal_completed": goal_completed,

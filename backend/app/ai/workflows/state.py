@@ -13,6 +13,7 @@ class WorkflowStatus(enum.StrEnum):
     EVALUATING = "EVALUATING"
     REPLANNING = "REPLANNING"
     PAUSED = "PAUSED"
+    WAITING_FOR_USER = "WAITING_FOR_USER"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
     FAILED = "FAILED"
@@ -35,6 +36,11 @@ class WorkflowState(TypedDict, total=False):
     context: Any
     iteration: int
     status: WorkflowStatus | str
+    total_tokens_used: int
+    api_calls_count: int
+    awaiting_approval_reason: str | None
+    pending_approval: dict[str, Any] | None
+    user_feedback: str | None
 
 
 def create_initial_workflow_state(
@@ -58,4 +64,9 @@ def create_initial_workflow_state(
         evaluations=[],
         iteration=0,
         status=WorkflowStatus.PENDING,
+        total_tokens_used=0,
+        api_calls_count=0,
+        awaiting_approval_reason=None,
+        pending_approval=None,
+        user_feedback=None,
     )

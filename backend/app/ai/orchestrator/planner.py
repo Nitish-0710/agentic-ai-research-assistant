@@ -1,12 +1,107 @@
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import json
+import logging
 from typing import Any
 
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 
+logger = logging.getLogger(__name__)
+
+VALID_CAPABILITIES = {
+    "codebase_analysis",
+    "literature_search",
+    "paper_analysis",
+    "literature_review",
+    "synthesis",
+    "gap_identification",
+    "outline_generation",
+    "academic_writing",
+    "citation_validation",
+    "peer_review",
+    "conference_recommendation",
+    "journal_recommendation",
+}
+
+
+def _run_async(coro: Any) -> Any:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None and loop.is_running():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
+
 
 class Planner:
     """Initial goal decomposition and task planner per TDD §22."""
+
+    def __init__(self, llm_service: Any | None = None) -> None:
+        self.llm_service = llm_service
+
+    def _decompose_with_llm(
+        self, goal: str, success_criteria: list[str]
+    ) -> list[dict[str, Any]] | None:
+        if self.llm_service is None or getattr(self.llm_service, "provider", "") in {
+            "mock",
+            "stub",
+            "fake",
+            "test",
+        }:
+            return None
+
+        prompt = (
+            "Decompose the research goal into 2 to 5 ordered tasks. Return ONLY a JSON array "
+            "where each item has keys: objective (string), capability (one of: "
+            f"{sorted(VALID_CAPABILITIES)}).\n"
+            "Use 'codebase_analysis' first whenever the goal involves analyzing a project, "
+            "repository, codebase, implementation, architecture, or running tests/benchmarks.\n"
+            f"Goal: {goal}\n"
+            f"Success criteria: {success_criteria}"
+        )
+        try:
+            from app.ai.llm.service import extract_json_from_llm
+
+            response = _run_async(
+                self.llm_service.generate_text(
+                    prompt=prompt,
+                    system_prompt="You are a research workflow planner. Output valid JSON array only.",
+                )
+            )
+            items = extract_json_from_llm(response)
+            if not isinstance(items, list) or not items:
+                return None
+
+            tasks: list[dict[str, Any]] = []
+            for idx, item in enumerate(items[:6], start=1):
+                if not isinstance(item, dict):
+                    continue
+                cap = str(item.get("capability", "")).strip()
+                obj = str(item.get("objective", "")).strip()
+                if cap not in VALID_CAPABILITIES or not obj:
+                    continue
+                tid = f"task_{idx}"
+                tasks.append(
+                    {
+                        "id": tid,
+                        "task_id": tid,
+                        "task_ref": tid,
+                        "objective": obj,
+                        "required_capabilities": [cap],
+                        "dependencies": [f"task_{idx - 1}"] if idx > 1 else [],
+                        "priority": idx,
+                        "status": "PENDING",
+                        "input": {"query": goal, "goal": goal, "success_criteria": success_criteria},
+                    }
+                )
+            return tasks or None
+        except Exception as exc:
+            logger.warning("LLM planning failed; falling back to rule-based planner: %s", exc)
+            return None
 
     def decompose_goal(
         self, goal: str, success_criteria: list[str] | None = None
@@ -16,6 +111,10 @@ class Planner:
         per TDD §22.1 and §22.3.
         """
         criteria = success_criteria or []
+        llm_tasks = self._decompose_with_llm(goal, criteria)
+        if llm_tasks is not None:
+            return llm_tasks
+
         goal_lower = goal.lower()
 
         # Check if the goal specifies explicit focused intents

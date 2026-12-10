@@ -60,6 +60,10 @@ class Settings:
     default_llm_provider: str
     default_llm_model: str
     llm_temperature: float
+    ollama_base_url: str
+    ollama_coordinator_model: str
+    ollama_writer_model: str
+    ollama_num_ctx: int
     jwt_secret_key: str
     jwt_algorithm: str
     access_token_expire_minutes: int
@@ -109,6 +113,16 @@ def get_settings() -> Settings:
         ),
         default_llm_model=_get_env("DEFAULT_LLM_MODEL", "gpt-4o-mini", env_file_values),
         llm_temperature=float(_get_env("LLM_TEMPERATURE", "0.0", env_file_values)),
+        ollama_base_url=_get_env(
+            "OLLAMA_BASE_URL", "http://localhost:11434", env_file_values
+        ),
+        ollama_coordinator_model=_get_env(
+            "OLLAMA_COORDINATOR_MODEL", "qwen3.5:4b", env_file_values
+        ),
+        ollama_writer_model=_get_env(
+            "OLLAMA_WRITER_MODEL", "llama3.1:8b", env_file_values
+        ),
+        ollama_num_ctx=int(_get_env("OLLAMA_NUM_CTX", "4096", env_file_values)),
         jwt_secret_key=_get_env(
             "JWT_SECRET_KEY",
             _get_env("SECRET_KEY", "", env_file_values),

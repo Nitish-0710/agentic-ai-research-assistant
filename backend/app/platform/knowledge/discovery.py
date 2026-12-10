@@ -33,7 +33,33 @@ class DocumentDiscoveryService:
         ".docx": SupportedDocumentType.DOCX,
         ".txt": SupportedDocumentType.TXT,
         ".md": SupportedDocumentType.MD,
+        ".py": SupportedDocumentType.CODE,
+        ".ts": SupportedDocumentType.CODE,
+        ".tsx": SupportedDocumentType.CODE,
+        ".js": SupportedDocumentType.CODE,
+        ".jsx": SupportedDocumentType.CODE,
+        ".rs": SupportedDocumentType.CODE,
+        ".toml": SupportedDocumentType.CODE,
+        ".yaml": SupportedDocumentType.CODE,
+        ".yml": SupportedDocumentType.CODE,
+        ".json": SupportedDocumentType.CODE,
+        ".sql": SupportedDocumentType.CODE,
+        ".css": SupportedDocumentType.CODE,
+        ".html": SupportedDocumentType.CODE,
+        ".sh": SupportedDocumentType.CODE,
+        ".ps1": SupportedDocumentType.CODE,
     }
+
+    IGNORED_FILES: frozenset[str] = frozenset(
+        {
+            "package-lock.json",
+            "Cargo.lock",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "poetry.lock",
+        }
+    )
+    MAX_CODE_FILE_BYTES: int = 512 * 1024
 
     IGNORED_DIRS: frozenset[str] = frozenset(
         {
@@ -162,6 +188,8 @@ class DocumentDiscoveryService:
                 if file_access.is_dir(item_str):
                     _traverse(item_str)
                 elif file_access.is_file(item_str):
+                    if Path(item_str).name in self.IGNORED_FILES:
+                        continue
                     if self.is_supported_document(item_str):
                         doc = self.inspect_document(
                             file_access=file_access,
@@ -169,6 +197,11 @@ class DocumentDiscoveryService:
                             workspace_id=workspace_id,
                             compute_hash=compute_hash,
                         )
+                        if (
+                            doc.document_type == SupportedDocumentType.CODE
+                            and doc.file_size > self.MAX_CODE_FILE_BYTES
+                        ):
+                            continue
                         discovered_docs.append(doc)
 
         _traverse(str(subpath))

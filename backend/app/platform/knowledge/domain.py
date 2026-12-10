@@ -14,6 +14,7 @@ class SupportedDocumentType(StrEnum):
     DOCX = "docx"
     TXT = "txt"
     MD = "md"
+    CODE = "code"
 
 
 class DocumentIngestionStatus(StrEnum):

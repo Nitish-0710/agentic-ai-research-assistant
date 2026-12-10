@@ -109,6 +109,28 @@ class WorkflowRepository:
         stmt = select(WorkflowModel).where(WorkflowModel.id == wf_uuid)
         return self.session.execute(stmt).scalar_one_or_none()
 
+    def list_workflows(self, workspace_id: str | UUID) -> list[WorkflowModel]:
+        """List all workflows for a workspace ordered newest first."""
+        ws_uuid = to_uuid(workspace_id)
+        stmt = (
+            select(WorkflowModel)
+            .where(WorkflowModel.workspace_id == ws_uuid)
+            .order_by(WorkflowModel.created_at.desc())
+        )
+        return list(self.session.execute(stmt).scalars().all())
+
+    def delete_workflow(self, workflow_id: str | UUID) -> bool:
+        """Delete a workflow and its cascaded records."""
+        wf_model = self.get_workflow(workflow_id)
+        if wf_model is None:
+            return False
+        self.session.delete(wf_model)
+        if self.auto_commit:
+            self.session.commit()
+        else:
+            self.session.flush()
+        return True
+
     def save_plan(
         self,
         workflow_id: str | UUID,

@@ -21,6 +21,16 @@ class WorkflowExecuteRequest(BaseModel):
     """Schema for executing an existing workflow."""
 
     max_iterations: int | None = Field(default=None, ge=1, le=100)
+    background: bool = Field(default=False)
+
+
+class WorkflowResumeRequest(BaseModel):
+    """Schema for resuming a paused or WAITING_FOR_USER workflow."""
+
+    approved: bool = Field(default=True)
+    user_input: str | None = Field(default=None)
+    max_iterations: int | None = Field(default=None, ge=1, le=100)
+    background: bool = Field(default=True)
 
 
 class WorkflowRestoreRequest(BaseModel):
@@ -73,8 +83,30 @@ class WorkflowRead(BaseModel):
     observations: list[dict[str, Any]] = Field(default_factory=list)
     evaluations: list[dict[str, Any]] = Field(default_factory=list)
     context: dict[str, Any] | None = None
+    total_tokens_used: int = 0
+    api_calls_count: int = 0
+    awaiting_approval_reason: str | None = None
+    pending_approval: dict[str, Any] | None = None
+    user_feedback: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class WorkflowSummary(BaseModel):
+    """Lightweight summary item for chat/workflow history listing."""
+
+    workflow_id: str
+    workspace_id: str
+    goal: str
+    status: str
+    iteration: int = 0
+    created_at: datetime | None = None
+
+
+class WorkflowListResponse(BaseModel):
+    """List of workflows for a workspace."""
+
+    items: list[WorkflowSummary] = Field(default_factory=list)
 
 
 class CheckpointRead(BaseModel):

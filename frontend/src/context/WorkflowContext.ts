@@ -1,9 +1,10 @@
 import { createContext } from "react";
-import { CheckpointItem, WorkflowStateRead } from "../types/workflow";
+import { CheckpointItem, WorkflowStateRead, WorkflowSummaryItem } from "../types/workflow";
 import { AcademicWritingSection } from "../types/research";
 
 export interface WorkflowContextType {
   activeWorkflow: WorkflowStateRead | null;
+  workflowList: WorkflowSummaryItem[];
   isExecuting: boolean;
   isLoadingWorkflow: boolean;
   workflowError: string | null;
@@ -19,6 +20,12 @@ export interface WorkflowContextType {
     max_iterations?: number,
     workflowId?: string
   ) => Promise<WorkflowStateRead>;
+  fetchWorkflows: () => Promise<void>;
+  selectWorkflow: (workflowId: string) => Promise<void>;
+  deleteWorkflow: (workflowId: string) => Promise<void>;
+  pauseWorkflow: () => Promise<void>;
+  resumeWorkflow: (approved?: boolean, userInput?: string) => Promise<void>;
+  cancelWorkflow: () => Promise<void>;
   fetchCheckpoints: () => Promise<void>;
   restoreCheckpoint: (iteration?: number) => Promise<WorkflowStateRead>;
   updateWritingSection: (id: string, content: string) => void;

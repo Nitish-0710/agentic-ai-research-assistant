@@ -1,8 +1,37 @@
 import { apiFetch } from "./client";
+import { API_BASE_URL } from "./config";
 import {
   CheckpointListResponse,
+  WorkflowListResponse,
   WorkflowStateRead,
 } from "../types/workflow";
+
+export async function listWorkflowsApi(
+  token: string,
+  workspaceId: string
+): Promise<WorkflowListResponse> {
+  return apiFetch<WorkflowListResponse>(
+    `/api/v1/workflows?workspace_id=${encodeURIComponent(workspaceId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+}
+
+export async function deleteWorkflowApi(
+  token: string,
+  workflowId: string
+): Promise<void> {
+  return apiFetch<void>(`/api/v1/workflows/${workflowId}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
 
 /**
  * Create a new research workflow inside an authorized workspace (POST /api/v1/workflows).
@@ -30,7 +59,7 @@ export async function createWorkflowApi(
 export async function executeWorkflowApi(
   token: string,
   workflowId: string,
-  payload: { max_iterations?: number } = {}
+  payload: { max_iterations?: number; background?: boolean } = {}
 ): Promise<WorkflowStateRead> {
   return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/execute`, {
     method: "POST",
@@ -39,6 +68,105 @@ export async function executeWorkflowApi(
     },
     body: JSON.stringify(payload),
   });
+}
+
+export async function pauseWorkflowApi(
+  token: string,
+  workflowId: string
+): Promise<WorkflowStateRead> {
+  return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/pause`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+export async function resumeWorkflowApi(
+  token: string,
+  workflowId: string,
+  payload: { approved?: boolean; user_input?: string; background?: boolean } = {}
+): Promise<WorkflowStateRead> {
+  return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/resume`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function cancelWorkflowApi(
+  token: string,
+  workflowId: string
+): Promise<WorkflowStateRead> {
+  return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/cancel`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+export interface WorkflowStreamEvent {
+  event: string;
+  data: Record<string, unknown>;
+}
+
+export async function subscribeWorkflowEvents(
+  token: string,
+  workflowId: string,
+  onEvent: (ev: WorkflowStreamEvent) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/workflows/${workflowId}/events`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "text/event-stream",
+      },
+      signal,
+    }
+  );
+
+  if (!response.ok || !response.body) {
+    throw new Error(`Failed to subscribe to workflow events (${response.status})`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() || "";
+
+    for (const chunk of chunks) {
+      let eventName = "message";
+      let dataStr = "";
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataStr += line.slice(5).trim();
+        }
+      }
+      if (dataStr) {
+        try {
+          const parsed = JSON.parse(dataStr) as Record<string, unknown>;
+          onEvent({ event: eventName, data: parsed });
+        } catch {
+          // Ignore malformed SSE frame
+        }
+      }
+    }
+  }
 }
 
 /**

@@ -16,11 +16,13 @@ REPLANNER_NODE = "replanner"
 
 
 # Structural default nodes delegating to orchestrator components (TDD §20.6)
-def default_planner_node(state: WorkflowState) -> dict[str, Any]:
+def default_planner_node(
+    state: WorkflowState, llm_service: Any | None = None
+) -> dict[str, Any]:
     """Default planner node delegating to Planner per TDD §22."""
     from app.ai.orchestrator.planner import Planner
 
-    return Planner().create_initial_plan(state)
+    return Planner(llm_service=llm_service).create_initial_plan(state)
 
 
 def default_router_node(
@@ -49,11 +51,13 @@ def default_agent_execution_node(
     ).dispatch_task(state)
 
 
-def default_evaluator_node(state: WorkflowState) -> dict[str, Any]:
+def default_evaluator_node(
+    state: WorkflowState, llm_service: Any | None = None
+) -> dict[str, Any]:
     """Default evaluator node delegating to Evaluator per TDD §33."""
     from app.ai.orchestrator.evaluator import Evaluator
 
-    return Evaluator().evaluate(state)
+    return Evaluator(llm_service=llm_service).evaluate(state)
 
 
 def default_replanner_node(state: WorkflowState) -> dict[str, Any]:
@@ -77,6 +81,8 @@ def route_evaluation(state: WorkflowState) -> str:
         WorkflowStatus.COMPLETED,
         WorkflowStatus.FAILED,
         WorkflowStatus.CANCELLED,
+        WorkflowStatus.PAUSED,
+        WorkflowStatus.WAITING_FOR_USER,
     ):
         return "complete"
 
@@ -100,6 +106,7 @@ def create_workflow_graph(
     checkpointer: Any = None,
     agent_registry: Any | None = None,
     context_manager: Any | None = None,
+    llm_service: Any | None = None,
 ) -> Any:
     """Build and compile the LangGraph workflow execution graph per TDD §20.6
     and §36.5.
@@ -107,6 +114,9 @@ def create_workflow_graph(
     from app.ai.orchestrator.registry import get_default_agent_registry
 
     reg = agent_registry if agent_registry is not None else get_default_agent_registry()
+
+    def planner_node_handler(state: WorkflowState) -> dict[str, Any]:
+        return default_planner_node(state, llm_service=llm_service)
 
     def router_node_handler(state: WorkflowState) -> dict[str, Any]:
         return default_router_node(state, registry=reg)
@@ -116,11 +126,14 @@ def create_workflow_graph(
             state, registry=reg, context_manager=context_manager
         )
 
+    def evaluator_node_handler(state: WorkflowState) -> dict[str, Any]:
+        return default_evaluator_node(state, llm_service=llm_service)
+
     nodes = {
-        PLANNER_NODE: default_planner_node,
+        PLANNER_NODE: planner_node_handler,
         ROUTER_NODE: router_node_handler,
         AGENT_EXECUTION_NODE: agent_execution_node_handler,
-        EVALUATOR_NODE: default_evaluator_node,
+        EVALUATOR_NODE: evaluator_node_handler,
         REPLANNER_NODE: default_replanner_node,
     }
 

@@ -150,7 +150,7 @@ class WritingAgent(BaseAgent):
         draft: str = str(request.input.get("draft", "")).strip()
 
         outline = self._extract_outline(request)
-        context_summary = self._extract_research_context_summary(request)
+        context_summary = self._extract_research_context_summary(request)[:3500]
 
         # Build prompt
         section_line = f"Target Section: {section}\n" if section else ""
