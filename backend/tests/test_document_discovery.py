@@ -39,9 +39,10 @@ def test_is_supported_document() -> None:
     assert service.is_supported_document("PAPER.PDF") is True
     assert service.is_supported_document("report.docx") is True
     assert service.is_supported_document("REPORT.DOCX") is True
+    assert service.is_supported_document("notes.txt") is True
+    assert service.is_supported_document("README.MD") is True
 
     assert service.is_supported_document("data.csv") is False
-    assert service.is_supported_document("notes.txt") is False
     assert service.is_supported_document("script.py") is False
     assert service.is_supported_document("no_extension") is False
 
@@ -51,9 +52,11 @@ def test_get_document_type() -> None:
 
     assert service.get_document_type("paper.pdf") == SupportedDocumentType.PDF
     assert service.get_document_type("report.docx") == SupportedDocumentType.DOCX
+    assert service.get_document_type("notes.txt") == SupportedDocumentType.TXT
+    assert service.get_document_type("readme.md") == SupportedDocumentType.MD
 
     with pytest.raises(UnsupportedDocumentTypeError, match="not a supported research document"):
-        service.get_document_type("notes.txt")
+        service.get_document_type("data.csv")
 
 
 def test_inspect_document_success(discovery_workspace: Path) -> None:
@@ -122,17 +125,17 @@ def test_discover_workspace_documents_recursive(discovery_workspace: Path) -> No
     )
 
     assert batch.workspace_id == ws_id
-    assert batch.total_count == 3
-    assert len(batch.documents) == 3
+    assert batch.total_count == 4
+    assert len(batch.documents) == 4
 
     rel_paths = {doc.relative_path.replace("\\", "/") for doc in batch.documents}
     assert "paper.pdf" in rel_paths
     assert "report.docx" in rel_paths
     assert "chapters/thesis.pdf" in rel_paths
+    assert "chapters/notes.txt" in rel_paths
 
-    # Confirm unsupported files like csv/txt were not included
+    # Confirm unsupported files like csv were not included
     assert "data.csv" not in rel_paths
-    assert "chapters/notes.txt" not in rel_paths
 
 
 def test_discover_empty_workspace(tmp_path: Path) -> None:
@@ -169,9 +172,14 @@ def test_file_watcher_integration_boundary(discovery_workspace: Path) -> None:
     assert pdf_doc.filename == "paper.pdf"
     assert pdf_doc.document_type == SupportedDocumentType.PDF
 
-    # Process unsupported txt
+    # Process supported txt
     txt_result = watcher.dispatch_event("created", "chapters/notes.txt")
-    assert txt_result is None
+    assert txt_result is not None
+    assert txt_result.document_type == SupportedDocumentType.TXT
+
+    # Process unsupported csv
+    csv_result = watcher.dispatch_event("created", "data.csv")
+    assert csv_result is None
 
     # Process deletion event
     del_result = watcher.dispatch_event("deleted", "paper.pdf")

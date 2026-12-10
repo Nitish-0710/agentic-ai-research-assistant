@@ -1,16 +1,24 @@
 from __future__ import annotations
 
+import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.platform.context_manager.cache import ContextCache
 from app.platform.context_manager.context_builder import ContextBuilder
 from app.platform.context_manager.context_selector import ContextSelector
 from app.platform.context_manager.contracts import ContextPackage, ContextRequest
+from app.platform.knowledge.chunker import DocumentChunker
+from app.platform.knowledge.discovery import DocumentDiscoveryService
+from app.platform.knowledge.parser import DocumentParser
 from app.platform.knowledge.vector_store import KnowledgeIndexer
 from app.platform.memory.service import MemoryService
+from app.platform.workspace.file_access import ControlledFileAccess
 
 if TYPE_CHECKING:
     from app.ai.workflows.persistence import WorkflowPersistenceService
+
+logger = logging.getLogger(__name__)
 
 
 class ProjectContextManager:
@@ -27,6 +35,9 @@ class ProjectContextManager:
         embedding_engine: Any | None = None,
         memory_service: MemoryService | None = None,
         workflow_persistence: "WorkflowPersistenceService | None" = None,
+        discovery_service: DocumentDiscoveryService | None = None,
+        parser: DocumentParser | None = None,
+        chunker: DocumentChunker | None = None,
     ) -> None:
         self.cache = cache or ContextCache()
         self.builder = builder or ContextBuilder()
@@ -35,6 +46,9 @@ class ProjectContextManager:
         self.embedding_engine = embedding_engine
         self.memory_service = memory_service
         self.workflow_persistence = workflow_persistence
+        self.discovery_service = discovery_service or DocumentDiscoveryService()
+        self.parser = parser or DocumentParser(discovery_service=self.discovery_service)
+        self.chunker = chunker or DocumentChunker()
 
     async def get_context(self, request: ContextRequest) -> ContextPackage:
         """Retrieve contextual knowledge package for an agent task
@@ -168,8 +182,10 @@ class ProjectContextManager:
         # tracking to the cache abstraction.
         self.cache.invalidate_workspace(workspace_id)
 
-    async def index_workspace(self, workspace_id: str) -> None:
-        """Acknowledge workspace indexing and invalidate stale workspace cache
+    async def index_workspace(
+        self, workspace_id: str, root_path: str | Path | None = None
+    ) -> int:
+        """Index supported workspace documents into ChromaDB and invalidate stale cache
 
         per TDD §39.7 and §48.7.
         """
@@ -177,14 +193,84 @@ class ProjectContextManager:
             raise ValueError("workspace_id must be a non-empty string")
         self.cache.invalidate_workspace(workspace_id)
 
-    async def update_file(self, workspace_id: str, file_path: str) -> None:
-        """Handle file update notification and invalidate affected cache entries
+        if root_path is None or self.indexer is None or self.embedding_engine is None:
+            return 0
+
+        try:
+            file_access = ControlledFileAccess(root_path)
+            batch = self.discovery_service.discover_workspace_documents(
+                file_access=file_access,
+                workspace_id=workspace_id,
+            )
+            all_chunks = []
+            for doc in batch.documents:
+                try:
+                    parsed = self.parser.parse_document(file_access, doc)
+                    chunks = self.chunker.chunk_document(parsed)
+                    all_chunks.extend(chunks)
+                except Exception as exc:
+                    logger.warning(
+                        "Skipping document '%s' during workspace indexing: %s",
+                        doc.relative_path,
+                        exc,
+                    )
+
+            if not all_chunks:
+                return 0
+
+            return await self.indexer.index_chunks(
+                all_chunks, embedding_engine=self.embedding_engine
+            )
+        except Exception as exc:
+            logger.warning(
+                "Workspace indexing failed for '%s': %s", workspace_id, exc
+            )
+            return 0
+
+    async def update_file(
+        self,
+        workspace_id: str,
+        file_path: str,
+        root_path: str | Path | None = None,
+    ) -> int:
+        """Re-index a modified/created file if supported and invalidate affected cache entries
 
         per TDD §39.7 and §48.6.
         """
         if not workspace_id or not workspace_id.strip():
             raise ValueError("workspace_id must be a non-empty string")
         self.cache.invalidate_file(workspace_id, file_path)
+
+        if (
+            root_path is None
+            or self.indexer is None
+            or self.embedding_engine is None
+            or not self.discovery_service.is_supported_document(file_path)
+        ):
+            return 0
+
+        try:
+            file_access = ControlledFileAccess(root_path)
+            doc = self.discovery_service.inspect_document(
+                file_access=file_access,
+                relative_path=file_path,
+                workspace_id=workspace_id,
+            )
+            parsed = self.parser.parse_document(file_access, doc)
+            chunks = self.chunker.chunk_document(parsed)
+            if not chunks:
+                return 0
+            return await self.indexer.index_chunks(
+                chunks, embedding_engine=self.embedding_engine
+            )
+        except Exception as exc:
+            logger.warning(
+                "File indexing failed for '%s' in workspace '%s': %s",
+                file_path,
+                workspace_id,
+                exc,
+            )
+            return 0
 
     async def remove_file(self, workspace_id: str, file_path: str) -> None:
         """Handle file removal notification and invalidate affected cache entries

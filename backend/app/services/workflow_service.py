@@ -162,12 +162,38 @@ class WorkflowService:
         from app.ai.orchestrator.registry import get_default_agent_registry
 
         agent_registry = get_default_agent_registry()
+        context_manager = getattr(self.workspace_service, "context_manager", None)
         resulting_state = engine.run(
-            current_state, graph=create_workflow_graph(agent_registry=agent_registry)
+            current_state,
+            graph=create_workflow_graph(
+                agent_registry=agent_registry,
+                context_manager=context_manager,
+            ),
         )
 
         # 5. Persist final resulting state
         self.persistence_service.persist_workflow_state(resulting_state)
+
+        # 6. Record workflow outcome in ProjectMemory when MemoryService is wired
+        if context_manager is not None and context_manager.memory_service is not None:
+            try:
+                ws_id = str(resulting_state.get("workspace_id", ""))
+                goal = str(resulting_state.get("goal", ""))
+                completed_count = len(resulting_state.get("completed_tasks", []))
+                if ws_id and goal:
+                    context_manager.memory_service.store_project_memory(
+                        workspace_id=ws_id,
+                        key=f"workflow:{resulting_state.get('workflow_id', workflow_id)}",
+                        content=(
+                            f"Goal: {goal} | Status: {resulting_state.get('status')} | "
+                            f"Completed tasks: {completed_count}"
+                        ),
+                        category="WORKFLOW_SUMMARY",
+                    )
+                    context_manager.cache.invalidate_workspace(ws_id)
+            except Exception:
+                # Memory recording is best-effort and should not fail workflow execution
+                pass
 
         return resulting_state
 

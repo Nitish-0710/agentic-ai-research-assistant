@@ -35,14 +35,18 @@ def default_router_node(
 
 
 def default_agent_execution_node(
-    state: WorkflowState, registry: Any | None = None
+    state: WorkflowState,
+    registry: Any | None = None,
+    context_manager: Any | None = None,
 ) -> dict[str, Any]:
     """Default agent execution node delegating to AgentDispatcher per TDD §24."""
     from app.ai.orchestrator.dispatch import AgentDispatcher
     from app.ai.orchestrator.registry import get_default_agent_registry
 
     reg = registry if registry is not None else get_default_agent_registry()
-    return AgentDispatcher(registry=reg).dispatch_task(state)
+    return AgentDispatcher(
+        registry=reg, context_manager=context_manager
+    ).dispatch_task(state)
 
 
 def default_evaluator_node(state: WorkflowState) -> dict[str, Any]:
@@ -95,6 +99,7 @@ def create_workflow_graph(
     custom_nodes: dict[str, Callable[[WorkflowState], dict[str, Any]]] | None = None,
     checkpointer: Any = None,
     agent_registry: Any | None = None,
+    context_manager: Any | None = None,
 ) -> Any:
     """Build and compile the LangGraph workflow execution graph per TDD §20.6
     and §36.5.
@@ -107,7 +112,9 @@ def create_workflow_graph(
         return default_router_node(state, registry=reg)
 
     def agent_execution_node_handler(state: WorkflowState) -> dict[str, Any]:
-        return default_agent_execution_node(state, registry=reg)
+        return default_agent_execution_node(
+            state, registry=reg, context_manager=context_manager
+        )
 
     nodes = {
         PLANNER_NODE: default_planner_node,

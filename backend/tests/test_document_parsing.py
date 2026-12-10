@@ -43,8 +43,10 @@ def parsing_workspace(tmp_path: Path) -> Path:
     docx_doc.save(docx_bytes_io)
     (ws / "report.docx").write_bytes(docx_bytes_io.getvalue())
 
-    # Create unsupported and corrupt files
+    # Create text, markdown, unsupported, and corrupt files
     (ws / "notes.txt").write_text("plain text file", encoding="utf-8")
+    (ws / "draft.md").write_text("# Draft Title\n\nMarkdown body text.", encoding="utf-8")
+    (ws / "data.csv").write_text("a,b\n1,2", encoding="utf-8")
     (ws / "corrupt.pdf").write_bytes(b"NOT_A_VALID_PDF_STREAM_CONTENT")
     (ws / "corrupt.docx").write_bytes(b"NOT_A_VALID_DOCX_STREAM_CONTENT")
 
@@ -124,6 +126,30 @@ def test_parse_discovered_document_directly(parsing_workspace: Path) -> None:
     assert norm_doc.file_size == discovered.file_size
 
 
+def test_parse_txt_and_md_documents_success(parsing_workspace: Path) -> None:
+    file_access = ControlledFileAccess(parsing_workspace)
+    parser = DocumentParser()
+    ws_id = uuid4()
+
+    txt_doc = parser.parse_file(
+        file_access=file_access,
+        relative_path="notes.txt",
+        workspace_id=ws_id,
+    )
+    assert txt_doc.document_type == SupportedDocumentType.TXT
+    assert txt_doc.full_text == "plain text file"
+    assert txt_doc.parsing_status == DocumentParsingStatus.PARSED
+
+    md_doc = parser.parse_file(
+        file_access=file_access,
+        relative_path="draft.md",
+        workspace_id=ws_id,
+    )
+    assert md_doc.document_type == SupportedDocumentType.MD
+    assert "Draft Title" in md_doc.full_text
+    assert md_doc.parsing_status == DocumentParsingStatus.PARSED
+
+
 def test_parse_unsupported_document_type(parsing_workspace: Path) -> None:
     file_access = ControlledFileAccess(parsing_workspace)
     parser = DocumentParser()
@@ -131,7 +157,7 @@ def test_parse_unsupported_document_type(parsing_workspace: Path) -> None:
     with pytest.raises(UnsupportedDocumentTypeError):
         parser.parse_file(
             file_access=file_access,
-            relative_path="notes.txt",
+            relative_path="data.csv",
         )
 
 

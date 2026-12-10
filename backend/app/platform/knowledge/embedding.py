@@ -54,7 +54,7 @@ class SentenceTransformerEngine(EmbeddingEngine):
 
         def _encode() -> list[float]:
             model = self._get_model()
-            vec = model.encode(text, convert_to_numpy=True)
+            vec = model.encode(text, convert_to_numpy=True, show_progress_bar=False)
             return [float(x) for x in vec]
 
         try:
@@ -73,7 +73,7 @@ class SentenceTransformerEngine(EmbeddingEngine):
 
         def _encode_batch() -> list[list[float]]:
             model = self._get_model()
-            vecs = model.encode(texts, convert_to_numpy=True)
+            vecs = model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
             return [[float(x) for x in row] for row in vecs]
 
         try:

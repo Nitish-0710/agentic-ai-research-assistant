@@ -31,10 +31,29 @@ class DocumentDiscoveryService:
     SUPPORTED_EXTENSIONS: dict[str, SupportedDocumentType] = {
         ".pdf": SupportedDocumentType.PDF,
         ".docx": SupportedDocumentType.DOCX,
+        ".txt": SupportedDocumentType.TXT,
+        ".md": SupportedDocumentType.MD,
     }
 
+    IGNORED_DIRS: frozenset[str] = frozenset(
+        {
+            ".git",
+            ".venv",
+            "venv",
+            "node_modules",
+            "__pycache__",
+            "target",
+            "dist",
+            "build",
+            ".local",
+            ".pytest_cache",
+            ".ruff_cache",
+            ".mypy_cache",
+        }
+    )
+
     def is_supported_document(self, path: str | Path) -> bool:
-        """Check whether a path has a supported document extension (.pdf, .docx)."""
+        """Check whether a path has a supported document extension (.pdf, .docx, .txt, .md)."""
         suffix = Path(path).suffix.lower()
         return suffix in self.SUPPORTED_EXTENSIONS
 
@@ -138,6 +157,8 @@ class DocumentDiscoveryService:
 
             for item in items:
                 item_str = str(item)
+                if Path(item_str).name in self.IGNORED_DIRS:
+                    continue
                 if file_access.is_dir(item_str):
                     _traverse(item_str)
                 elif file_access.is_file(item_str):

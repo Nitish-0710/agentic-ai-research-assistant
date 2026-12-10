@@ -216,6 +216,18 @@ class ControlledFileAccess:
         if not resolved.is_dir():
             raise NotADirectoryError(f"Not a directory: '{path}'")
 
+        IGNORED_TREE_DIRS = {
+            ".git",
+            ".venv",
+            "venv",
+            "node_modules",
+            "__pycache__",
+            "target",
+            ".pytest_cache",
+            ".ruff_cache",
+            ".mypy_cache",
+        }
+
         def _build_nodes(current_dir: Path, current_depth: int) -> list[dict[str, object]]:
             nodes: list[dict[str, object]] = []
             try:
@@ -227,8 +239,10 @@ class ControlledFileAccess:
                 return nodes
 
             for entry in entries:
-                rel_path = str(entry.relative_to(self.root_path)).replace("\\", "/")
                 is_directory = entry.is_dir()
+                if is_directory and entry.name in IGNORED_TREE_DIRS:
+                    continue
+                rel_path = str(entry.relative_to(self.root_path)).replace("\\", "/")
                 stat = entry.stat() if entry.exists() else None
 
                 node: dict[str, object] = {

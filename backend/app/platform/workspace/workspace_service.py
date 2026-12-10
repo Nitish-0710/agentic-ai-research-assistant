@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import os
+import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from app.platform.workspace.domain import Workspace, WorkspaceStatus
@@ -19,6 +22,23 @@ from app.schemas.workspace import WorkspaceCreate
 if TYPE_CHECKING:
     from app.platform.context_manager.manager import ProjectContextManager
     from app.repositories.workspace_repository import WorkspaceRepository
+
+
+_indexing_lock = threading.Lock()
+_indexing_in_progress: set[str] = set()
+
+
+def _run_async(coro: Any) -> Any:
+    """Execute an async context-manager operation safely from sync service methods."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop is not None and loop.is_running():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
 
 
 class WorkspaceService:
@@ -70,7 +90,19 @@ class WorkspaceService:
             root_path=str(valid_path),
             status=WorkspaceStatus.INDEXING.value,
         )
-        return self.repository.create(create_dto, owner_id=owner_id)
+        workspace = self.repository.create(create_dto, owner_id=owner_id)
+        if self.context_manager is not None:
+            _run_async(
+                self.context_manager.index_workspace(
+                    str(workspace.id), root_path=workspace.root_path
+                )
+            )
+            updated = self.repository.update(
+                workspace.id, status=WorkspaceStatus.READY.value
+            )
+            if updated is not None:
+                workspace = updated
+        return workspace
 
     def get_workspace(self, workspace_id: UUID) -> Workspace:
         """Retrieve workspace information by ID.
@@ -179,11 +211,50 @@ class WorkspaceService:
         workspace = self.get_workspace(workspace_id)
         return self.manager.create_file_access(workspace.root_path)
 
+    def _trigger_background_indexing(self, workspace: Workspace) -> None:
+        ws_key = str(workspace.id)
+        with _indexing_lock:
+            if ws_key in _indexing_in_progress:
+                return
+            _indexing_in_progress.add(ws_key)
+
+        ctx_mgr = self.context_manager
+        root_path = workspace.root_path
+        ws_id = workspace.id
+
+        def _worker() -> None:
+            try:
+                if ctx_mgr is not None:
+                    _run_async(ctx_mgr.index_workspace(ws_key, root_path=root_path))
+                from app.database.session import SessionLocal
+                from app.repositories.workspace_repository import WorkspaceRepository
+
+                db = SessionLocal()
+                try:
+                    WorkspaceRepository(db).update(
+                        ws_id, status=WorkspaceStatus.READY.value
+                    )
+                finally:
+                    db.close()
+            finally:
+                with _indexing_lock:
+                    _indexing_in_progress.discard(ws_key)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def get_file_tree(
         self, workspace_id: UUID, subpath: str = "", recursive: bool = True
     ) -> list[dict[str, object]]:
         """Retrieve directory/file tree within the authorized workspace."""
-        file_access = self.get_file_access(workspace_id)
+        workspace = self.get_workspace(workspace_id)
+        if (
+            subpath == ""
+            and self.context_manager is not None
+            and workspace.status == WorkspaceStatus.INDEXING.value
+        ):
+            self._trigger_background_indexing(workspace)
+
+        file_access = self.manager.create_file_access(workspace.root_path)
         return file_access.get_tree(path=subpath, recursive=recursive)
 
     def read_file(self, workspace_id: UUID, path: str) -> dict[str, object]:
@@ -202,6 +273,12 @@ class WorkspaceService:
         """Safely write text content to a file within the workspace."""
         file_access = self.get_file_access(workspace_id)
         info = file_access.write_text(path, content)
+        if self.context_manager is not None:
+            _run_async(
+                self.context_manager.update_file(
+                    str(workspace_id), path, root_path=file_access.root_path
+                )
+            )
         return {
             "relative_path": info["relative_path"],
             "content": content,
@@ -216,19 +293,37 @@ class WorkspaceService:
         file_access = self.get_file_access(workspace_id)
         if is_dir:
             return file_access.create_directory(path)
-        return file_access.create_file(path, content=content)
+        created = file_access.create_file(path, content=content)
+        if self.context_manager is not None:
+            _run_async(
+                self.context_manager.update_file(
+                    str(workspace_id), path, root_path=file_access.root_path
+                )
+            )
+        return created
 
     def rename_file_or_dir(
         self, workspace_id: UUID, old_path: str, new_path: str
     ) -> dict[str, object]:
         """Safely rename or move a file or folder within the workspace."""
         file_access = self.get_file_access(workspace_id)
-        return file_access.rename(old_path, new_path)
+        renamed = file_access.rename(old_path, new_path)
+        if self.context_manager is not None:
+            _run_async(self.context_manager.remove_file(str(workspace_id), old_path))
+            _run_async(
+                self.context_manager.update_file(
+                    str(workspace_id), new_path, root_path=file_access.root_path
+                )
+            )
+        return renamed
 
     def delete_file_or_dir(self, workspace_id: UUID, path: str) -> bool:
         """Safely delete a file or directory within the workspace."""
         file_access = self.get_file_access(workspace_id)
-        return file_access.delete(path)
+        deleted = file_access.delete(path)
+        if deleted and self.context_manager is not None:
+            _run_async(self.context_manager.remove_file(str(workspace_id), path))
+        return deleted
 
     def get_file_metadata(self, workspace_id: UUID, path: str) -> dict[str, object]:
         """Retrieve metadata for a file or folder within the workspace."""

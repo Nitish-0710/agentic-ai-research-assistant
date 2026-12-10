@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
-from typing import Any
+import logging
+from typing import TYPE_CHECKING, Any
 
 from app.ai.agents.contracts import AgentRequest
 from app.ai.orchestrator.registry import AgentRegistry
 from app.ai.orchestrator.validator import OutputValidator
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
-from app.platform.context_manager.contracts import ContextPackage
+from app.platform.context_manager.contracts import ContextPackage, ContextRequest
+
+if TYPE_CHECKING:
+    from app.platform.context_manager.manager import ProjectContextManager
+
+logger = logging.getLogger(__name__)
 
 
 def _run_coroutine(coro: Any) -> Any:
@@ -33,9 +39,11 @@ class AgentDispatcher:
         self,
         registry: AgentRegistry,
         validator: OutputValidator | None = None,
+        context_manager: ProjectContextManager | None = None,
     ) -> None:
         self.registry = registry
         self.validator = validator or OutputValidator()
+        self.context_manager = context_manager
 
     def dispatch_task(self, state: WorkflowState) -> dict[str, Any]:
         """Construct AgentRequest, execute assigned agent, validate response, and update state
@@ -78,6 +86,43 @@ class AgentDispatcher:
         context_payload = state.get("context")
         if not isinstance(context_payload, ContextPackage):
             context_payload = ContextPackage()
+
+        workspace_id = state.get("workspace_id")
+        if self.context_manager is not None and workspace_id:
+            try:
+                query_text = current_task.get("objective") or state.get("goal", "")
+                rag_package = _run_coroutine(
+                    self.context_manager.get_context(
+                        ContextRequest(
+                            workspace_id=str(workspace_id),
+                            query=str(query_text),
+                            task_id=task_id,
+                        )
+                    )
+                )
+                if isinstance(rag_package, ContextPackage):
+                    merged_docs = list(rag_package.documents) + [
+                        d for d in context_payload.documents if d not in rag_package.documents
+                    ]
+                    merged_memories = list(rag_package.memories) + [
+                        m for m in context_payload.memories if m not in rag_package.memories
+                    ]
+                    merged_sources = list(rag_package.sources) + [
+                        s for s in context_payload.sources if s not in rag_package.sources
+                    ]
+                    context_payload = ContextPackage(
+                        documents=merged_docs,
+                        memories=merged_memories,
+                        conversation=list(rag_package.conversation)
+                        or list(context_payload.conversation),
+                        workflow_results=list(context_payload.workflow_results),
+                        sources=merged_sources,
+                        metadata={**rag_package.metadata, **context_payload.metadata},
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "ContextManager retrieval failed for task '%s': %s", task_id, exc
+                )
 
         allowed_tools = getattr(agent, "allowed_tools", None)
         if allowed_tools is None and hasattr(agent, "definition"):

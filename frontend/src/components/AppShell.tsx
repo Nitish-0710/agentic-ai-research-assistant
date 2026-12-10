@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { WorkspaceProvider } from "../context/WorkspaceProvider";
 import { WorkflowProvider } from "../context/WorkflowProvider";
 import { useWorkspace } from "../context/useWorkspace";
@@ -21,6 +21,63 @@ const AppShellMainContent: React.FC = () => {
   const [isExplorerOpen, setIsExplorerOpen] = useState(true);
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(true);
   const [isStatusBarOpen, setIsStatusBarOpen] = useState(true);
+  const [leftPaneWidth, setLeftPaneWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("workbench_left_width"));
+    return Number.isFinite(saved) && saved >= 180 && saved <= 520 ? saved : 280;
+  });
+  const [rightPaneWidth, setRightPaneWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("workbench_right_width"));
+    return Number.isFinite(saved) && saved >= 280 && saved <= 760 ? saved : 360;
+  });
+  const [draggingSide, setDraggingSide] = useState<"left" | "right" | null>(null);
+  const dragStartRef = useRef<{ x: number; startWidth: number }>({ x: 0, startWidth: 0 });
+
+  useEffect(() => {
+    if (!draggingSide) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const delta = e.clientX - dragStartRef.current.x;
+      if (draggingSide === "left") {
+        const next = Math.min(520, Math.max(180, dragStartRef.current.startWidth + delta));
+        setLeftPaneWidth(next);
+      } else {
+        const next = Math.min(760, Math.max(280, dragStartRef.current.startWidth - delta));
+        setRightPaneWidth(next);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setDraggingSide(null);
+    };
+
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+
+    return () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [draggingSide]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("workbench_left_width", String(leftPaneWidth));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [leftPaneWidth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("workbench_right_width", String(rightPaneWidth));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [rightPaneWidth]);
 
   const { openCreateModal, activeFile, draftContents, saveActiveFile } = useWorkspace();
 
@@ -130,23 +187,39 @@ const AppShellMainContent: React.FC = () => {
 
         {/* Left Content Sidebar */}
         {isExplorerOpen && (
-          <div className="workbench-left-pane">
-            {activeSidebarTab === "explorer" ? (
-              <WorkspaceExplorer
-                isOpen={isExplorerOpen}
-                onToggle={() => setIsExplorerOpen(!isExplorerOpen)}
-                activeView={activeView}
-                onSelectView={setActiveView}
-              />
-            ) : (
-              <WorkspaceSearchPane
-                isOpen={isExplorerOpen}
-                onToggle={() => setIsExplorerOpen(!isExplorerOpen)}
-                onSelectView={setActiveView}
-                initialFocusReplace={focusReplaceTrigger}
-              />
-            )}
-          </div>
+          <>
+            <div
+              className="workbench-left-pane"
+              style={{ width: `${leftPaneWidth}px` }}
+            >
+              {activeSidebarTab === "explorer" ? (
+                <WorkspaceExplorer
+                  isOpen={isExplorerOpen}
+                  onToggle={() => setIsExplorerOpen(!isExplorerOpen)}
+                  activeView={activeView}
+                  onSelectView={setActiveView}
+                />
+              ) : (
+                <WorkspaceSearchPane
+                  isOpen={isExplorerOpen}
+                  onToggle={() => setIsExplorerOpen(!isExplorerOpen)}
+                  onSelectView={setActiveView}
+                  initialFocusReplace={focusReplaceTrigger}
+                />
+              )}
+            </div>
+            <div
+              className={`panel-resize-handle ${draggingSide === "left" ? "dragging" : ""}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                dragStartRef.current = { x: e.clientX, startWidth: leftPaneWidth };
+                setDraggingSide("left");
+              }}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize Left Sidebar"
+            />
+          </>
         )}
 
         <main className="workbench-center-area">
@@ -156,10 +229,29 @@ const AppShellMainContent: React.FC = () => {
           />
         </main>
 
-        <AgentPanel
-          isOpen={isAgentPanelOpen}
-          onToggle={() => setIsAgentPanelOpen(!isAgentPanelOpen)}
-        />
+        {isAgentPanelOpen && (
+          <div
+            className={`panel-resize-handle ${draggingSide === "right" ? "dragging" : ""}`}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              dragStartRef.current = { x: e.clientX, startWidth: rightPaneWidth };
+              setDraggingSide("right");
+            }}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Agent Sidebar"
+          />
+        )}
+
+        <div
+          className={isAgentPanelOpen ? "workbench-right-pane" : undefined}
+          style={isAgentPanelOpen ? { width: `${rightPaneWidth}px` } : undefined}
+        >
+          <AgentPanel
+            isOpen={isAgentPanelOpen}
+            onToggle={() => setIsAgentPanelOpen(!isAgentPanelOpen)}
+          />
+        </div>
       </div>
 
       {/* Bottom Status Area */}

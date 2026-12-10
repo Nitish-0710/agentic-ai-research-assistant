@@ -338,6 +338,16 @@ class KnowledgeIndexer:
             top_k=top_k,
         )
 
+    def remove_document(
+        self, document_id: UUID | str, workspace_id: UUID | str
+    ) -> int:
+        """Remove all indexed chunks for a document from the vector store."""
+        return self.vector_store.delete_document(document_id, workspace_id)
+
+    def remove_workspace(self, workspace_id: UUID | str) -> bool:
+        """Remove the entire vector collection for a workspace."""
+        return self.vector_store.delete_workspace(workspace_id)
+
     def remove_document(self, document_id: UUID | str, workspace_id: UUID | str) -> int:
         """Remove all indexed chunks for a document from the workspace."""
         return self.vector_store.delete_document(document_id, workspace_id)

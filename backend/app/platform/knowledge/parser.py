@@ -62,6 +62,11 @@ class DocumentParser:
             return self._parse_pdf(raw_bytes, document)
         elif document.document_type == SupportedDocumentType.DOCX:
             return self._parse_docx(raw_bytes, document)
+        elif document.document_type in {
+            SupportedDocumentType.TXT,
+            SupportedDocumentType.MD,
+        }:
+            return self._parse_text(raw_bytes, document)
         else:
             raise UnsupportedDocumentTypeError(
                 f"Unsupported document type '{document.document_type}' for '{document.relative_path}'"
@@ -212,4 +217,44 @@ class DocumentParser:
         except Exception as exc:
             raise DocumentParsingError(
                 f"Error parsing DOCX document '{document.relative_path}': {exc}"
+            ) from exc
+
+    def _parse_text(
+        self, raw_bytes: bytes, document: DiscoveredDocument
+    ) -> NormalizedDocument:
+        """Decode and normalize plain-text (.txt) or Markdown (.md) documents."""
+        try:
+            full_text = raw_bytes.decode("utf-8", errors="replace").strip()
+            word_count = len(full_text.split()) if full_text else 0
+            pages = (
+                [
+                    DocumentPage(
+                        page_number=1,
+                        text=full_text,
+                        word_count=word_count,
+                    )
+                ]
+                if full_text
+                else []
+            )
+            return NormalizedDocument(
+                document_id=document.document_id,
+                workspace_id=document.workspace_id,
+                relative_path=document.relative_path,
+                filename=document.filename,
+                extension=document.extension,
+                document_type=document.document_type,
+                full_text=full_text,
+                pages=pages,
+                total_pages=len(pages),
+                word_count=word_count,
+                file_size=document.file_size,
+                content_hash=document.content_hash,
+                metadata={"format": document.document_type.value},
+                parsing_status=DocumentParsingStatus.PARSED,
+                parsed_at=datetime.now(UTC),
+            )
+        except Exception as exc:
+            raise DocumentParsingError(
+                f"Error parsing text document '{document.relative_path}': {exc}"
             ) from exc
