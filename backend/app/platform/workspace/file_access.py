@@ -101,7 +101,7 @@ class ControlledFileAccess:
         return items
 
     def get_file_info(self, path: str | Path) -> dict[str, object]:
-        """Retrieve metadata for a file within the workspace root."""
+        """Retrieve metadata for a file or directory within the workspace root."""
         resolved = self.resolve_path(path)
         if not resolved.exists():
             raise FileNotFoundError(f"Path not found: '{path}'")
@@ -110,13 +110,145 @@ class ControlledFileAccess:
         if resolved == self.root_path:
             rel_path = ""
         else:
-            rel_path = str(resolved.relative_to(self.root_path))
+            rel_path = str(resolved.relative_to(self.root_path)).replace("\\", "/")
         return {
-            "name": resolved.name,
+            "name": resolved.name or self.root_path.name,
             "relative_path": rel_path,
-            "size": stat.st_size,
+            "size": stat.st_size if not resolved.is_dir() else 0,
             "modified_at": stat.st_mtime,
             "is_dir": resolved.is_dir(),
             "is_file": resolved.is_file(),
-            "extension": resolved.suffix,
+            "extension": resolved.suffix if not resolved.is_dir() else "",
         }
+
+    def write_text(
+        self, path: str | Path, content: str, encoding: str = "utf-8"
+    ) -> dict[str, object]:
+        """Safely write text content to a file within the workspace root."""
+        resolved = self.resolve_path(path)
+        if resolved == self.root_path:
+            raise IsADirectoryError("Cannot write file content to workspace root directory")
+        if resolved.exists() and resolved.is_dir():
+            raise IsADirectoryError(f"Target is an existing directory: '{path}'")
+
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        resolved.write_text(content, encoding=encoding)
+        return self.get_file_info(path)
+
+    def write_bytes(self, path: str | Path, data: bytes) -> dict[str, object]:
+        """Safely write raw bytes to a file within the workspace root."""
+        resolved = self.resolve_path(path)
+        if resolved == self.root_path:
+            raise IsADirectoryError("Cannot write bytes to workspace root directory")
+        if resolved.exists() and resolved.is_dir():
+            raise IsADirectoryError(f"Target is an existing directory: '{path}'")
+
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        resolved.write_bytes(data)
+        return self.get_file_info(path)
+
+    def create_file(
+        self, path: str | Path, content: str = "", encoding: str = "utf-8"
+    ) -> dict[str, object]:
+        """Safely create a new file within the workspace root."""
+        resolved = self.resolve_path(path)
+        if resolved == self.root_path:
+            raise IsADirectoryError("Cannot create a file named as workspace root")
+        if resolved.exists() and resolved.is_dir():
+            raise FileExistsError(f"A directory with name '{path}' already exists")
+
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        resolved.write_text(content, encoding=encoding)
+        return self.get_file_info(path)
+
+    def create_directory(self, path: str | Path) -> dict[str, object]:
+        """Safely create a directory within the workspace root."""
+        resolved = self.resolve_path(path)
+        if resolved.exists() and resolved.is_file():
+            raise FileExistsError(f"A file with name '{path}' already exists")
+
+        resolved.mkdir(parents=True, exist_ok=True)
+        return self.get_file_info(path)
+
+    def rename(self, old_path: str | Path, new_path: str | Path) -> dict[str, object]:
+        """Safely rename or move a file/directory within the workspace root."""
+        resolved_old = self.resolve_path(old_path)
+        resolved_new = self.resolve_path(new_path)
+
+        if resolved_old == self.root_path:
+            raise ValueError("Cannot rename workspace root directory")
+        if resolved_new == self.root_path:
+            raise ValueError("Target cannot be the workspace root directory")
+
+        if not resolved_old.exists():
+            raise FileNotFoundError(f"Source path not found: '{old_path}'")
+        if resolved_new.exists() and resolved_old != resolved_new:
+            raise FileExistsError(f"Destination path already exists: '{new_path}'")
+
+        resolved_new.parent.mkdir(parents=True, exist_ok=True)
+        resolved_old.rename(resolved_new)
+        return self.get_file_info(new_path)
+
+    def delete(self, path: str | Path) -> bool:
+        """Safely delete a file or directory within the workspace root."""
+        resolved = self.resolve_path(path)
+        if resolved == self.root_path:
+            raise ValueError("Cannot delete workspace root directory")
+
+        if not resolved.exists():
+            raise FileNotFoundError(f"Path not found: '{path}'")
+
+        if resolved.is_dir():
+            import shutil
+            shutil.rmtree(resolved)
+        else:
+            resolved.unlink()
+
+        return True
+
+    def get_tree(
+        self, path: str | Path = "", recursive: bool = True, max_depth: int = 20
+    ) -> list[dict[str, object]]:
+        """Retrieve structured file/folder tree items for the workspace root or a subpath."""
+        resolved = self.resolve_path(path)
+        if not resolved.exists():
+            raise FileNotFoundError(f"Directory not found: '{path}'")
+        if not resolved.is_dir():
+            raise NotADirectoryError(f"Not a directory: '{path}'")
+
+        def _build_nodes(current_dir: Path, current_depth: int) -> list[dict[str, object]]:
+            nodes: list[dict[str, object]] = []
+            try:
+                entries = sorted(
+                    current_dir.iterdir(),
+                    key=lambda e: (0 if e.is_dir() else 1, e.name.lower()),
+                )
+            except OSError:
+                return nodes
+
+            for entry in entries:
+                rel_path = str(entry.relative_to(self.root_path)).replace("\\", "/")
+                is_directory = entry.is_dir()
+                stat = entry.stat() if entry.exists() else None
+
+                node: dict[str, object] = {
+                    "name": entry.name,
+                    "relative_path": rel_path,
+                    "is_dir": is_directory,
+                    "is_file": not is_directory,
+                    "size": stat.st_size if stat and not is_directory else 0,
+                    "modified_at": stat.st_mtime if stat else 0.0,
+                    "extension": entry.suffix if not is_directory else "",
+                }
+
+                if is_directory and recursive and current_depth < max_depth:
+                    node["children"] = _build_nodes(entry, current_depth + 1)
+                elif is_directory:
+                    node["children"] = None
+
+                nodes.append(node)
+
+            return nodes
+
+        return _build_nodes(resolved, 1)
+

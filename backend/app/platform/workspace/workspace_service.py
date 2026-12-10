@@ -173,3 +173,65 @@ class WorkspaceService:
         workspace = self.get_workspace(workspace_id)
         file_access = self.manager.open_workspace(workspace)
         return workspace, file_access
+
+    def get_file_access(self, workspace_id: UUID) -> ControlledFileAccess:
+        """Get sandboxed ControlledFileAccess for an existing workspace."""
+        workspace = self.get_workspace(workspace_id)
+        return self.manager.create_file_access(workspace.root_path)
+
+    def get_file_tree(
+        self, workspace_id: UUID, subpath: str = "", recursive: bool = True
+    ) -> list[dict[str, object]]:
+        """Retrieve directory/file tree within the authorized workspace."""
+        file_access = self.get_file_access(workspace_id)
+        return file_access.get_tree(path=subpath, recursive=recursive)
+
+    def read_file(self, workspace_id: UUID, path: str) -> dict[str, object]:
+        """Safely read text content and metadata of a file within the workspace."""
+        file_access = self.get_file_access(workspace_id)
+        content = file_access.read_text(path)
+        info = file_access.get_file_info(path)
+        return {
+            "relative_path": info["relative_path"],
+            "content": content,
+            "size": info["size"],
+            "modified_at": info["modified_at"],
+        }
+
+    def write_file(self, workspace_id: UUID, path: str, content: str) -> dict[str, object]:
+        """Safely write text content to a file within the workspace."""
+        file_access = self.get_file_access(workspace_id)
+        info = file_access.write_text(path, content)
+        return {
+            "relative_path": info["relative_path"],
+            "content": content,
+            "size": info["size"],
+            "modified_at": info["modified_at"],
+        }
+
+    def create_file_or_dir(
+        self, workspace_id: UUID, path: str, is_dir: bool = False, content: str = ""
+    ) -> dict[str, object]:
+        """Safely create a file or folder within the workspace."""
+        file_access = self.get_file_access(workspace_id)
+        if is_dir:
+            return file_access.create_directory(path)
+        return file_access.create_file(path, content=content)
+
+    def rename_file_or_dir(
+        self, workspace_id: UUID, old_path: str, new_path: str
+    ) -> dict[str, object]:
+        """Safely rename or move a file or folder within the workspace."""
+        file_access = self.get_file_access(workspace_id)
+        return file_access.rename(old_path, new_path)
+
+    def delete_file_or_dir(self, workspace_id: UUID, path: str) -> bool:
+        """Safely delete a file or directory within the workspace."""
+        file_access = self.get_file_access(workspace_id)
+        return file_access.delete(path)
+
+    def get_file_metadata(self, workspace_id: UUID, path: str) -> dict[str, object]:
+        """Retrieve metadata for a file or folder within the workspace."""
+        file_access = self.get_file_access(workspace_id)
+        return file_access.get_file_info(path)
+

@@ -1,7 +1,76 @@
 import React, { useState } from "react";
 import { useWorkflow } from "../../context/useWorkflow";
 import { useWorkspace } from "../../context/useWorkspace";
+import { AgentResultItem } from "../../types/workflow";
 import { LoadingSpinner } from "../LoadingSpinner";
+import { IconPlus, IconSend, IconSparkles, IconUser } from "../icons/SvgIcons";
+
+const AGENT_LABELS: Record<string, string> = {
+  literature_search_agent: "Literature Search",
+  paper_analysis_agent: "Paper Analysis",
+  literature_review_agent: "Literature Review",
+  research_gap_agent: "Research Gaps",
+  outline_agent: "Outline",
+  writing_agent: "Draft",
+  citation_agent: "Citations",
+  reviewer_agent: "Peer Review",
+  conference_agent: "Conference Recommendations",
+  journal_agent: "Journal Recommendations",
+};
+
+function formatAgentOutput(item: AgentResultItem): string {
+  const res = item.result || {};
+
+  if (item.agent_id === "literature_search_agent" && Array.isArray(res.papers)) {
+    const papers = res.papers as Array<Record<string, unknown>>;
+    if (papers.length === 0) {
+      return "No papers were found for this query.";
+    }
+    return papers
+      .map((p, idx) => {
+        const title = typeof p.title === "string" ? p.title : "Untitled Paper";
+        const year = p.year ? ` (${p.year})` : "";
+        const authors = Array.isArray(p.authors)
+          ? p.authors.slice(0, 3).join(", ")
+          : "";
+        const abstract =
+          typeof p.abstract === "string" ? `\n   ${p.abstract}` : "";
+        return `${idx + 1}. ${title}${year}${authors ? ` — ${authors}` : ""}${abstract}`;
+      })
+      .join("\n\n");
+  }
+
+  const textCandidates = [
+    res.content,
+    res.draft,
+    res.text,
+    res.review,
+    res.synthesis,
+    res.analysis,
+    res.gap_analysis,
+    res.outline,
+    res.formatted_citations,
+    res.formatted_text,
+    res.reviewer_comments,
+    res.recommendation_explanation,
+  ];
+
+  for (const candidate of textCandidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+
+  if (Array.isArray(res.reference_entries) && res.reference_entries.length > 0) {
+    return res.reference_entries.join("\n");
+  }
+
+  if (item.error) {
+    return `Error: ${item.error}`;
+  }
+
+  return "Completed.";
+}
 
 export const WorkflowControlPanel: React.FC = () => {
   const { selectedWorkspace } = useWorkspace();
@@ -9,55 +78,67 @@ export const WorkflowControlPanel: React.FC = () => {
     activeWorkflow,
     isExecuting,
     workflowError,
-    checkpoints,
     createWorkflow,
     executeWorkflow,
-    restoreCheckpoint,
     clearWorkflowError,
     clearActiveWorkflow,
   } = useWorkflow();
 
-  const [goalInput, setGoalInput] = useState("");
-  const [criteriaInput, setCriteriaInput] = useState("");
-  const [selectedCheckpointIter, setSelectedCheckpointIter] = useState<number | null>(null);
+  const [promptInput, setPromptInput] = useState("");
 
-  const handleCreate = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSend = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     clearWorkflowError();
-    const trimmedGoal = goalInput.trim();
-    if (!trimmedGoal) return;
+    const goal = promptInput.trim();
+    if (!goal || isExecuting || !selectedWorkspace) return;
 
-    const criteriaList = criteriaInput
-      .split("\n")
-      .map((c) => c.trim())
-      .filter(Boolean);
-
+    setPromptInput("");
     try {
-      await createWorkflow(trimmedGoal, criteriaList);
+      const created = await createWorkflow(goal);
+      if (created?.workflow_id) {
+        await executeWorkflow(undefined, created.workflow_id);
+      }
     } catch {
-      // Error handled in WorkflowProvider
+      // Error surfaced via workflowError
     }
   };
 
-  const handleExecute = async () => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void handleSend();
+    }
+  };
+
+  const handleContinue = async () => {
+    clearWorkflowError();
     try {
       await executeWorkflow();
     } catch {
-      // Error handled in WorkflowProvider
+      // Error surfaced via workflowError
     }
   };
 
-  const handleRestore = async () => {
-    if (selectedCheckpointIter === null) return;
-    try {
-      await restoreCheckpoint(selectedCheckpointIter);
-    } catch {
-      // Error handled in WorkflowProvider
-    }
-  };
+  const results = activeWorkflow?.agent_results || [];
 
   return (
-    <div className="workflow-control-container">
+    <div className="agent-chat-view">
+      <div className="agent-chat-header">
+        <div className="agent-chat-title">
+          <IconSparkles size={18} className="runtime-icon" />
+          <span>Research Assistant</span>
+        </div>
+        {activeWorkflow && !isExecuting && (
+          <button
+            type="button"
+            className="button-secondary-compact"
+            onClick={clearActiveWorkflow}
+          >
+            <IconPlus size={14} /> New Chat
+          </button>
+        )}
+      </div>
+
       {workflowError && (
         <div className="error-banner" role="alert">
           <span className="error-icon">⚠️</span>
@@ -65,185 +146,89 @@ export const WorkflowControlPanel: React.FC = () => {
         </div>
       )}
 
-      {!activeWorkflow ? (
-        <div className="create-workflow-card">
-          <div className="card-header">
-            <span className="header-icon">🚀</span>
-            <div>
-              <h3>Initiate Research Workflow</h3>
-              <p>
-                Define a high-level research goal for workspace{" "}
-                <strong>"{selectedWorkspace?.name}"</strong> to launch the adaptive multi-agent orchestration runtime.
-              </p>
-            </div>
+      <div className="agent-chat-messages">
+        {!activeWorkflow ? (
+          <div className="agent-chat-empty">
+            <IconSparkles size={32} className="empty-sparkle-icon" />
+            <h3>How can I help with your research?</h3>
+            <p>
+              Ask a research question, request a literature review, or describe a paper you want to draft
+              {selectedWorkspace ? ` in "${selectedWorkspace.name}"` : ""}.
+            </p>
           </div>
-
-          <form onSubmit={handleCreate} className="workflow-create-form">
-            <div className="form-group">
-              <label htmlFor="goal-input" className="form-label">
-                Research Goal / Topic
-              </label>
-              <textarea
-                id="goal-input"
-                className="form-input form-textarea"
-                placeholder="e.g. Conduct literature review and gap analysis on Federated Learning in Healthcare applications."
-                value={goalInput}
-                onChange={(e) => setGoalInput(e.target.value)}
-                disabled={isExecuting}
-                rows={3}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="criteria-input" className="form-label">
-                Success Criteria (One per line, optional)
-              </label>
-              <textarea
-                id="criteria-input"
-                className="form-input form-textarea"
-                placeholder={"Find key literature papers\nIdentify 3 research gaps\nSynthesize review themes"}
-                value={criteriaInput}
-                onChange={(e) => setCriteriaInput(e.target.value)}
-                disabled={isExecuting}
-                rows={3}
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="button-primary"
-              disabled={isExecuting || !goalInput.trim()}
-            >
-              {isExecuting ? (
-                <LoadingSpinner size="small" label="Initializing Workflow..." />
-              ) : (
-                "Create Research Workflow"
-              )}
-            </button>
-          </form>
-        </div>
-      ) : (
-        <div className="active-workflow-dashboard">
-          {/* Workflow Status Header */}
-          <div className="dashboard-status-banner">
-            <div className="status-banner-left">
-              <span className="wf-id-tag">Workflow #{activeWorkflow.workflow_id.slice(0, 8)}</span>
-              <h3 className="wf-goal-title">{activeWorkflow.goal}</h3>
-              <span className={`status-pill status-${activeWorkflow.status.toLowerCase()}`}>
-                Status: {activeWorkflow.status}
-              </span>
-            </div>
-
-            <div className="status-banner-actions">
-              <button
-                className="button-secondary"
-                onClick={clearActiveWorkflow}
-                disabled={isExecuting}
-                type="button"
-              >
-                + New Research Workflow
-              </button>
-
-              <button
-                className="button-primary"
-                onClick={handleExecute}
-                disabled={isExecuting || activeWorkflow.status === "COMPLETED"}
-                type="button"
-              >
-                {isExecuting ? (
-                  <LoadingSpinner size="small" label="Agents Executing..." />
-                ) : activeWorkflow.status === "COMPLETED" ? (
-                  "✓ Goal Completed"
-                ) : (
-                  "▶ Execute / Continue Workflow"
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Progress & Plan Info */}
-          <div className="dashboard-grid">
-            <div className="dash-card">
-              <h4>Execution Cycle & Plan</h4>
-              <div className="metric-row">
-                <span>Iteration Step:</span>
-                <strong>{activeWorkflow.iteration}</strong>
+        ) : (
+          <>
+            <div className="chat-bubble chat-bubble-user">
+              <div className="chat-bubble-sender">
+                <IconUser size={14} />
+                <span>You</span>
               </div>
-              <div className="metric-row">
-                <span>Plan Version:</span>
-                <strong>
-                  {activeWorkflow.current_plan ? `v${activeWorkflow.current_plan.version}` : "v1"}
-                </strong>
-              </div>
-              <div className="metric-row">
-                <span>Completed Tasks:</span>
-                <strong>{activeWorkflow.completed_tasks.length}</strong>
-              </div>
-              <div className="metric-row">
-                <span>Pending Tasks:</span>
-                <strong>{activeWorkflow.pending_tasks.length}</strong>
-              </div>
+              <div className="chat-bubble-body">{activeWorkflow.goal}</div>
             </div>
 
-            {/* Checkpoint Timeline & Restoration */}
-            <div className="dash-card">
-              <h4>Checkpoint History ({checkpoints.length})</h4>
-              {checkpoints.length === 0 ? (
-                <p className="empty-subtext">No checkpoints saved yet.</p>
-              ) : (
-                <div className="checkpoint-selector-group">
-                  <select
-                    className="checkpoint-select"
-                    value={selectedCheckpointIter !== null ? selectedCheckpointIter : ""}
-                    onChange={(e) =>
-                      setSelectedCheckpointIter(
-                        e.target.value ? Number(e.target.value) : null
-                      )
-                    }
-                  >
-                    <option value="">Select iteration checkpoint...</option>
-                    {checkpoints.map((cp) => (
-                      <option key={cp.id} value={cp.iteration}>
-                        Iteration #{cp.iteration} — Status: {cp.status}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    className="button-secondary"
-                    onClick={handleRestore}
-                    disabled={isExecuting || selectedCheckpointIter === null}
-                    type="button"
-                  >
-                    Restore Checkpoint
-                  </button>
+            {results.map((item) => (
+              <div key={item.execution_id} className="chat-bubble chat-bubble-assistant">
+                <div className="chat-bubble-sender">
+                  <IconSparkles size={14} />
+                  <span>{AGENT_LABELS[item.agent_id] || "Research Assistant"}</span>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* Tasks & Results Summary */}
-          {activeWorkflow.completed_tasks.length > 0 && (
-            <div className="dash-card full-width">
-              <h4>Completed Agent Tasks</h4>
-              <div className="tasks-list">
-                {activeWorkflow.completed_tasks.map((task, idx) => (
-                  <div key={idx} className="task-row">
-                    <span className="task-status-icon">✓</span>
-                    <div className="task-info">
-                      <span className="task-obj">{task.objective}</span>
-                      {task.assigned_agent_id && (
-                        <span className="agent-badge">{task.assigned_agent_id}</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                <div className="chat-bubble-body chat-prewrap">
+                  {formatAgentOutput(item)}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            ))}
+
+            {isExecuting && (
+              <div className="chat-bubble chat-bubble-assistant">
+                <div className="chat-bubble-sender">
+                  <IconSparkles size={14} />
+                  <span>Research Assistant</span>
+                </div>
+                <div className="chat-bubble-body">
+                  <LoadingSpinner size="small" label="Researching and generating response..." />
+                </div>
+              </div>
+            )}
+
+            {!isExecuting && activeWorkflow.status !== "COMPLETED" && (
+              <div className="chat-continue-row">
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={handleContinue}
+                >
+                  Run Research
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <form className="agent-chat-input-bar" onSubmit={handleSend}>
+        <textarea
+          className="agent-chat-textarea"
+          placeholder={
+            selectedWorkspace
+              ? "Ask anything or describe your research goal..."
+              : "Select a workspace first to start chatting..."
+          }
+          value={promptInput}
+          onChange={(e) => setPromptInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          rows={2}
+          disabled={isExecuting || !selectedWorkspace}
+        />
+        <button
+          type="submit"
+          className="agent-chat-send-btn"
+          disabled={isExecuting || !promptInput.trim() || !selectedWorkspace}
+          title="Send (Enter)"
+          aria-label="Send"
+        >
+          {isExecuting ? <LoadingSpinner size="small" label="" /> : <IconSend size={16} />}
+        </button>
+      </form>
     </div>
   );
 };

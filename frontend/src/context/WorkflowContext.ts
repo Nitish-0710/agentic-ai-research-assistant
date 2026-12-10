@@ -15,7 +15,10 @@ export interface WorkflowContextType {
     goal: string,
     success_criteria?: string[]
   ) => Promise<WorkflowStateRead>;
-  executeWorkflow: (max_iterations?: number) => Promise<WorkflowStateRead>;
+  executeWorkflow: (
+    max_iterations?: number,
+    workflowId?: string
+  ) => Promise<WorkflowStateRead>;
   fetchCheckpoints: () => Promise<void>;
   restoreCheckpoint: (iteration?: number) => Promise<WorkflowStateRead>;
   updateWritingSection: (id: string, content: string) => void;

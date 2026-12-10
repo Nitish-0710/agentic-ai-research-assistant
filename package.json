@@ -7,7 +7,7 @@
     "frontend:build": "npm --prefix frontend run build",
     "frontend:lint": "npm --prefix frontend run lint",
     "frontend:format": "npm --prefix frontend run format",
-    "tauri:dev": "npm --prefix frontend run dev",
+    "tauri:dev": "cargo tauri dev",
     "verify:node": "node --version",
     "verify:npm": "npm --version"
   },

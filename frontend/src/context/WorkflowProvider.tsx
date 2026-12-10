@@ -156,8 +156,12 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
   );
 
   const executeWorkflow = useCallback(
-    async (max_iterations?: number): Promise<WorkflowStateRead> => {
-      if (!token || !activeWorkflow) {
+    async (
+      max_iterations?: number,
+      workflowId?: string
+    ): Promise<WorkflowStateRead> => {
+      const targetId = workflowId || activeWorkflow?.workflow_id;
+      if (!token || !targetId) {
         throw new Error("No active workflow to execute.");
       }
 
@@ -165,11 +169,9 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
       setWorkflowError(null);
 
       try {
-        const state = await executeWorkflowApi(
-          token,
-          activeWorkflow.workflow_id,
-          { max_iterations }
-        );
+        const state = await executeWorkflowApi(token, targetId, {
+          max_iterations,
+        });
 
         setActiveWorkflow(state);
 

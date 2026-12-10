@@ -120,3 +120,28 @@ def test_get_file_info(temp_workspace: Path) -> None:
     assert info["is_dir"] is False
     assert info["extension"] == ".txt"
     assert isinstance(info["size"], int)
+
+
+def test_get_tree_recursive_deep(temp_workspace: Path) -> None:
+    deep_dir = temp_workspace / "a" / "b" / "c" / "d" / "e" / "f"
+    deep_dir.mkdir(parents=True)
+    (deep_dir / "deep_file.txt").write_text("deep content", encoding="utf-8")
+
+    access = ControlledFileAccess(temp_workspace)
+    tree = access.get_tree("", recursive=True)
+
+    # Walk tree to find deep_file.txt
+    found = False
+
+    def walk(nodes: list[dict[str, object]]) -> None:
+        nonlocal found
+        for node in nodes:
+            if node["relative_path"] == "a/b/c/d/e/f/deep_file.txt":
+                found = True
+                return
+            if node.get("children"):
+                walk(node["children"])  # type: ignore[arg-type]
+
+    walk(tree)
+    assert found is True
+

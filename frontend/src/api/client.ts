@@ -37,10 +37,16 @@ export async function apiFetch<T>(
   };
 
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
     const response = await fetch(url, {
       ...options,
       headers,
+      signal: controller.signal,
     });
+
+    clearTimeout(timeoutId);
 
     if (!response.ok) {
       let errorData: ApiErrorResponse | undefined;
@@ -83,6 +89,12 @@ export async function apiFetch<T>(
       throw err;
     }
     if (err instanceof Error) {
+      if (err.name === "AbortError") {
+        throw new ApiError(
+          "Request timed out. Please check that the backend server is running and responsive.",
+          0
+        );
+      }
       if (err.name === "TypeError" || err.message.includes("fetch")) {
         throw new ApiError(
           "Unable to connect to the backend server. Please ensure the backend is running.",
