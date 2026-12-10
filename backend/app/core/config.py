@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = Path(sys.executable).resolve().parent
+else:
+    PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+APP_DATA_DIR = Path(
+    os.getenv("APP_DATA_DIR") or (Path.home() / ".agentic_research")
+).resolve()
 DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
 
 
@@ -60,6 +68,21 @@ class Settings:
 @lru_cache
 def get_settings() -> Settings:
     env_file_values = _load_env_file(DEFAULT_ENV_FILE)
+    default_db_url = (
+        f"sqlite:///{(APP_DATA_DIR / 'research.db').as_posix()}"
+        if getattr(sys, "frozen", False) or os.getenv("USE_EMBEDDED_DB") == "1"
+        else "postgresql+psycopg://postgres:postgres@localhost:5432/agentic_research"
+    )
+    default_ws_root = (
+        str(APP_DATA_DIR / "research-workspace")
+        if getattr(sys, "frozen", False)
+        else "./research-workspace"
+    )
+    default_chroma_dir = (
+        str(APP_DATA_DIR / "chroma")
+        if getattr(sys, "frozen", False)
+        else "./.local/chroma"
+    )
 
     return Settings(
         app_name=_get_env("APP_NAME", "Agentic AI Research Assistant", env_file_values),
@@ -69,16 +92,12 @@ def get_settings() -> Settings:
         backend_host=_get_env("BACKEND_HOST", "127.0.0.1", env_file_values),
         backend_port=int(_get_env("BACKEND_PORT", "8000", env_file_values)),
         api_v1_prefix=_get_env("API_V1_PREFIX", "/api/v1", env_file_values),
-        database_url=_get_env(
-            "DATABASE_URL",
-            "postgresql+psycopg://postgres:postgres@localhost:5432/agentic_research",
-            env_file_values,
-        ),
+        database_url=_get_env("DATABASE_URL", default_db_url, env_file_values),
         research_workspace_root=Path(
-            _get_env("RESEARCH_WORKSPACE_ROOT", "./research-workspace", env_file_values)
+            _get_env("RESEARCH_WORKSPACE_ROOT", default_ws_root, env_file_values)
         ),
         chroma_persist_directory=Path(
-            _get_env("CHROMA_PERSIST_DIRECTORY", "./.local/chroma", env_file_values)
+            _get_env("CHROMA_PERSIST_DIRECTORY", default_chroma_dir, env_file_values)
         ),
         openai_api_key=_get_env("OPENAI_API_KEY", "", env_file_values),
         anthropic_api_key=_get_env("ANTHROPIC_API_KEY", "", env_file_values),

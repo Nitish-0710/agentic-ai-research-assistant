@@ -302,12 +302,17 @@ class WorkflowRepository:
         goal_completed: bool,
         progress_score: float | None = None,
         unmet_criteria: list[str] | None = None,
-        recommendations: str | None = None,
+        recommendations: str | list[str] | None = None,
         verdict: str | None = None,
     ) -> EvaluationModel:
         """Persist or update a workflow Evaluation record per TDD §54.7 with iteration deduplication."""
         wf_uuid = to_uuid(workflow_id)
         unmet_json = json.dumps(unmet_criteria) if unmet_criteria is not None else None
+        rec_text = (
+            json.dumps(recommendations)
+            if isinstance(recommendations, (list, dict))
+            else recommendations
+        )
 
         stmt = select(EvaluationModel).where(
             EvaluationModel.workflow_id == wf_uuid,
@@ -323,7 +328,7 @@ class WorkflowRepository:
                 goal_completed=goal_completed,
                 progress_score=progress_score,
                 unmet_criteria=unmet_json,
-                recommendations=recommendations,
+                recommendations=rec_text,
                 verdict=verdict,
             )
             self.session.add(eval_model)
@@ -331,7 +336,7 @@ class WorkflowRepository:
             eval_model.goal_completed = goal_completed
             eval_model.progress_score = progress_score
             eval_model.unmet_criteria = unmet_json
-            eval_model.recommendations = recommendations
+            eval_model.recommendations = rec_text
             eval_model.verdict = verdict
 
         if self.auto_commit:
