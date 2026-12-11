@@ -45,3 +45,6 @@ Thumbs.db
 
 # Built sidecar binaries
 src-tauri/binaries/*.exe
+
+# Local research files
+research-workspace/
