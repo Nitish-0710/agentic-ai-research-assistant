@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { exportWorkflowApi } from "../../api/workflows";
 import { useAuth } from "../../auth/useAuth";
 import { useWorkflow } from "../../context/useWorkflow";
 import { useWorkspace } from "../../context/useWorkspace";
 import { AgentResultItem } from "../../types/workflow";
 import { LoadingSpinner } from "../LoadingSpinner";
 import { RichText } from "./RichText";
+import { PROMPT_EVENT, PromptRequest } from "../../utils/promptBus";
+import { OutlineApproval } from "./OutlineApproval";
+import { DraftCompare } from "./DraftCompare";
+import { askWorkspaceApi } from "../../api/ask";
+import { ModelSettingsDialog } from "./ModelSettingsDialog";
 import {
   IconChevronRight,
   IconClose,
-  IconFolder,
   IconList,
   IconPlus,
   IconSearch,
@@ -30,89 +33,6 @@ interface ChatMessage {
   role: "user" | "assistant";
   senderLabel: string;
   content: string;
-  /** shown as a short list with abstracts folded away; content keeps it all */
-  papers?: Array<Record<string, unknown>>;
-  /** command output and what the user typed are shown exactly as written */
-  verbatim?: boolean;
-}
-
-const AGENT_LABELS: Record<string, string> = {
-  codebase_analysis_agent: "Codebase Analysis",
-  workspace_execution_tool: "Command Output",
-  literature_search_agent: "Literature Search",
-  paper_analysis_agent: "Paper Analysis",
-  literature_review_agent: "Literature Review",
-  research_gap_agent: "Research Gaps",
-  outline_agent: "Outline",
-  writing_agent: "Draft",
-  citation_agent: "Citations",
-  reviewer_agent: "Peer Review",
-  conference_agent: "Conference Recommendations",
-  journal_agent: "Journal Recommendations",
-};
-
-function paperHeading(p: Record<string, unknown>): string {
-  const title = typeof p.title === "string" ? p.title : "Untitled Paper";
-  const year = p.year ? ` (${p.year})` : "";
-  const authors = Array.isArray(p.authors) ? p.authors.slice(0, 3).join(", ") : "";
-  return `${title}${year}${authors ? ` — ${authors}` : ""}`;
-}
-
-function formatAgentOutput(item: AgentResultItem): string {
-  if (item.error) {
-    return `Error: ${item.error}`;
-  }
-
-  const res = item.result || {};
-
-  if (item.agent_id === "literature_search_agent" && Array.isArray(res.papers)) {
-    const papers = res.papers as Array<Record<string, unknown>>;
-    if (papers.length === 0) {
-      return "No papers were found for this query.";
-    }
-    return papers
-      .map((p, idx) => {
-        const abstract =
-          typeof p.abstract === "string" ? `\n   ${p.abstract}` : "";
-        return `${idx + 1}. ${paperHeading(p)}${abstract}`;
-      })
-      .join("\n\n");
-  }
-
-  const textCandidates = [
-    res.written_text,
-    res.content,
-    res.draft,
-    res.text,
-    res.review,
-    res.synthesis,
-    res.analysis,
-    res.gap_analysis,
-    res.outline,
-    res.formatted_citations,
-    res.formatted_text,
-    res.reviewer_comments,
-    res.recommendation_explanation,
-  ];
-
-  for (const candidate of textCandidates) {
-    if (typeof candidate === "string" && candidate.trim()) {
-      return candidate.trim();
-    }
-  }
-
-  if (typeof res.command === "string" && res.command.trim()) {
-    const exitCode = res.exit_code !== undefined ? ` (exit ${String(res.exit_code)})` : "";
-    const stdout = typeof res.stdout === "string" && res.stdout.trim() ? `\n\n${res.stdout.trim()}` : "";
-    const stderr = typeof res.stderr === "string" && res.stderr.trim() ? `\n\n[stderr]\n${res.stderr.trim()}` : "";
-    return `$ ${res.command}${exitCode}${stdout}${stderr}`;
-  }
-
-  if (Array.isArray(res.reference_entries) && res.reference_entries.length > 0) {
-    return res.reference_entries.join("\n");
-  }
-
-  return "Completed.";
 }
 
 function workflowToMessages(
@@ -120,65 +40,44 @@ function workflowToMessages(
   goal: string,
   results: AgentResultItem[]
 ): ChatMessage[] {
-  return [
-    {
-      id: `${workflowId}-user`,
-      role: "user",
-      senderLabel: "You",
-      content: goal,
-    },
-    // each accepted change shows the request that caused it
-    ...results.flatMap((r): ChatMessage[] => {
-      const reply: ChatMessage = {
-        id: `${workflowId}-${r.execution_id}`,
-        role: "assistant",
-        senderLabel: AGENT_LABELS[r.agent_id] || "Research Assistant",
-        content: formatAgentOutput(r),
-        verbatim: typeof r.result?.command === "string",
-        papers:
-          r.agent_id === "literature_search_agent" && !r.error &&
-          Array.isArray(r.result?.papers) && r.result.papers.length > 0
-            ? (r.result.papers as Array<Record<string, unknown>>)
-            : undefined,
-      };
-      const request = r.result?.instruction;
-      return typeof request === "string"
-        ? [
-            { id: `${reply.id}-user`, role: "user", senderLabel: "You", content: request },
-            reply,
-          ]
-        : [reply];
-    }),
-  ];
+  const request = (id: string, content: string): ChatMessage => ({
+    id,
+    role: "user",
+    senderLabel: "You",
+    content,
+  });
+  const messages = [request(`${workflowId}-user`, goal)];
+  if (results.length) {
+    const failed = results.filter((r) => r.error).length;
+    messages.push({
+      id: `${workflowId}-summary`,
+      role: "assistant",
+      senderLabel: "Research Assistant",
+      content:
+        `${results.length - failed} steps finished` +
+        (failed ? `, ${failed} failed` : "") +
+        ". Read the paper, each agent's work and the sources in the centre.",
+    });
+  }
+  // each requested change to the draft stays visible
+  for (const r of results) {
+    const asked = r.result?.instruction;
+    if (typeof asked === "string") {
+      messages.push(request(`${workflowId}-${r.execution_id}`, asked));
+    }
+  }
+  return messages;
 }
 
-const MessageBody: React.FC<{ message: ChatMessage }> = ({ message }) => {
-  if (message.papers) {
-    return (
-      <>
-        <div>{message.papers.length} papers found</div>
-        <ol className="paper-list">
-          {message.papers.map((p, i) => (
-            <li key={i}>
-              {paperHeading(p)}
-              {typeof p.abstract === "string" && p.abstract && (
-                <details>
-                  <summary>Show abstract</summary>
-                  {p.abstract}
-                </details>
-              )}
-            </li>
-          ))}
-        </ol>
-      </>
-    );
-  }
-  return message.verbatim || message.role === "user" ? (
+const statusText = (status: string) =>
+  status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, " ");
+
+const MessageBody: React.FC<{ message: ChatMessage }> = ({ message }) =>
+  message.role === "user" ? (
     <div className="chat-prewrap">{message.content}</div>
   ) : (
     <RichText text={message.content} />
   );
-};
 
 export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
   const {
@@ -191,6 +90,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
     pauseWorkflow,
     resumeWorkflow,
     cancelWorkflow,
+    liveRun,
     reviseDraft,
     resolveRevision,
     fetchWorkflows,
@@ -200,14 +100,15 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
     clearActiveWorkflow,
   } = useWorkflow();
 
-  const { selectedWorkspace, fetchFileTree } = useWorkspace();
+  const { selectedWorkspace, openFile } = useWorkspace();
   const { token } = useAuth();
 
-  const [isExporting, setIsExporting] = useState(false);
-  // remembers which chat the message belongs to
-  const [exportNote, setExportNote] = useState<{ id: string; text: string } | null>(
-    null
-  );
+  const [isComparing, setIsComparing] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  // a question answered from the files, without starting a research run
+  const [isQuick, setIsQuick] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
+  const [quickMessages, setQuickMessages] = useState<ChatMessage[]>([]);
 
   const hasDraft = Boolean(
     activeWorkflow?.agent_results?.some(
@@ -223,23 +124,18 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
     hasDraft &&
     (activeWorkflow?.status === "COMPLETED" || activeWorkflow?.status === "FAILED");
   const proposal = activeWorkflow?.pending_revision;
-  const isBusy = isExecuting || revising !== null;
+  const isBusy = isExecuting || revising !== null || isAsking;
 
-  const handleExport = async () => {
-    if (!token || !activeWorkflow) return;
-    const id = activeWorkflow.workflow_id;
-    setIsExporting(true);
-    setExportNote(null);
-    try {
-      const { files } = await exportWorkflowApi(token, id);
-      setExportNote({ id, text: `Saved:\n${files.join("\n")}` });
-      void fetchFileTree();
-    } catch (err: unknown) {
-      const reason = err instanceof Error ? err.message : "Export failed.";
-      setExportNote({ id, text: `Could not export: ${reason}` });
-    } finally {
-      setIsExporting(false);
-    }
+  const latestBody = [...(activeWorkflow?.agent_results ?? [])]
+    .reverse()
+    .find((r) => r.agent_id === "writing_agent" && !r.error)?.result?.body;
+
+  const handleRevision = async (accept: boolean) => {
+    setIsComparing(false);
+    await resolveRevision(accept);
+    // show the accepted text if the draft is already open as a file
+    const path = activeWorkflow?.draft_file?.path;
+    if (accept && path) await openFile(path).catch(() => undefined);
   };
 
   const [promptText, setPromptText] = useState("");
@@ -254,6 +150,16 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const fill = (event: Event) => {
+      const { text, quick } = (event as CustomEvent<PromptRequest>).detail;
+      setPromptText(text);
+      setIsQuick(quick);
+    };
+    window.addEventListener(PROMPT_EVENT, fill);
+    return () => window.removeEventListener(PROMPT_EVENT, fill);
+  }, []);
 
   const handleCopyMessage = async (msgId: string, content: string) => {
     try {
@@ -280,7 +186,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
           activeWorkflow.workflow_id,
           activeWorkflow.goal,
           activeWorkflow.agent_results || []
-        )
+        ).filter((m) => !isExecuting || !m.id.endsWith("-summary"))
       : [];
 
     const combined = [...pastMessages];
@@ -301,8 +207,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
       });
     }
 
-    return combined;
-  }, [pastMessages, activeWorkflow, pendingPrompt]);
+    return [...combined, ...quickMessages];
+  }, [pastMessages, activeWorkflow, pendingPrompt, quickMessages, isExecuting]);
 
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -351,6 +257,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
   const handleNewChat = () => {
     clearActiveWorkflow();
     setPastMessages([]);
+    setQuickMessages([]);
     setPendingPrompt(null);
     setIsHistoryOpen(false);
     clearWorkflowError();
@@ -366,9 +273,27 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
 
   const handleSelectChat = async (workflowId: string) => {
     setPastMessages([]);
+    setQuickMessages([]);
     setPendingPrompt(null);
     setIsHistoryOpen(false);
     await selectWorkflow(workflowId);
+  };
+
+  const handleQuickQuestion = async (question: string) => {
+    if (!token || !selectedWorkspace) return;
+    const id = `quick-${Date.now()}`;
+    const say = (message: ChatMessage) => setQuickMessages((prev) => [...prev, message]);
+    say({ id: `${id}-q`, role: "user", senderLabel: "You", content: question });
+    setIsAsking(true);
+    let content: string;
+    try {
+      const found = await askWorkspaceApi(token, selectedWorkspace.id, question);
+      content = [found.answer, ...(found.sources.length ? ["", ...found.sources] : [])].join("\n");
+    } catch (err: unknown) {
+      content = err instanceof Error ? err.message : "The question could not be answered.";
+    }
+    say({ id: `${id}-a`, role: "assistant", senderLabel: "Quick answer", content });
+    setIsAsking(false);
   };
 
   const handleSubmitGoal = async () => {
@@ -378,6 +303,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
     clearWorkflowError();
     setPromptText("");
     setIsHistoryOpen(false);
+
+    if (isQuick) {
+      await handleQuickQuestion(goal);
+      return;
+    }
 
     if (canRevise) {
       setRevising(goal);
@@ -406,6 +336,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
       });
     }
 
+    // earlier quick answers stay above the new request
+    setPastMessages((prev) => [...prev, ...quickMessages]);
+    setQuickMessages([]);
     setPendingPrompt(goal);
 
     try {
@@ -441,6 +374,15 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
         </div>
 
         <div className="header-actions">
+          <button
+            className="action-icon-btn"
+            onClick={() => setIsSettingsOpen((prev) => !prev)}
+            title="Model and account settings"
+            type="button"
+            aria-label="Model and account settings"
+          >
+            ⚙
+          </button>
           <button
             className={`action-icon-btn ${isSearchOpen ? "active-filter-btn" : ""}`}
             onClick={() => {
@@ -485,15 +427,6 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
             <IconChevronRight size={14} />
           </button>
         </div>
-      </div>
-
-      {/* Workspace Scope */}
-      <div className="agent-scope-bar">
-        <IconFolder size={14} className="scope-icon" />
-        <span className="scope-label">Workspace:</span>
-        <strong className="scope-val" title={selectedWorkspace?.root_path || "None"}>
-          {selectedWorkspace?.name || "None"}
-        </strong>
       </div>
 
       {/* Optional Search Bar */}
@@ -571,7 +504,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
                         {wf.goal}
                       </div>
                       <div style={{ fontSize: "0.7rem", opacity: 0.7 }}>
-                        {wf.status}
+                        {statusText(wf.status)}
                       </div>
                     </div>
                     <button
@@ -667,9 +600,16 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
                   <LoadingSpinner
                     size="small"
                     label={
-                      activeWorkflow?.completed_tasks?.length
-                        ? `Researching... (${activeWorkflow.completed_tasks.length} step(s) done)`
-                        : "Researching... (local Ollama may take ~30-60s per step)"
+                      (liveRun?.workflowId === activeWorkflow?.workflow_id && liveRun?.label
+                        ? liveRun.label
+                        : "Working") +
+                      (activeWorkflow?.completed_tasks?.length
+                        ? ` (${activeWorkflow.completed_tasks.length} of ${
+                            activeWorkflow.completed_tasks.length +
+                            activeWorkflow.pending_tasks.length +
+                            (activeWorkflow.current_task ? 1 : 0)
+                          } steps done)`
+                        : " (a full paper takes about 6 minutes on local models)")
                     }
                   />
                   <div className="assistant-card-actions" style={{ marginTop: 8 }}>
@@ -728,6 +668,16 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
                     </span>
                   </div>
                   <div className="message-body">
+                    {activeWorkflow.pending_approval?.type === "outline" &&
+                    activeWorkflow.status === "WAITING_FOR_USER" ? (
+                      <OutlineApproval
+                        key={activeWorkflow.workflow_id}
+                        outline={activeWorkflow.pending_approval.outline ?? ""}
+                        onApprove={(outline) => void resumeWorkflow(true, outline)}
+                        onCancel={() => void resumeWorkflow(false)}
+                      />
+                    ) : (
+                      <>
                     {activeWorkflow.status === "WAITING_FOR_USER" && (
                       <div className="chat-prewrap" style={{ marginBottom: 8 }}>
                         {activeWorkflow.pending_approval?.command ? (
@@ -742,6 +692,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
                                 <code>{activeWorkflow.pending_approval.cwd}</code>
                               </div>
                             )}
+                            <div>
+                              This runs on your computer with your own permissions.
+                            </div>
                             {activeWorkflow.pending_approval.reason && (
                               <div>
                                 <strong>Reason:</strong>{" "}
@@ -781,31 +734,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
                           : "Cancel"}
                       </button>
                     </div>
+                      </>
+                    )}
                   </div>
                 </div>
               )}
-
-            {!isExecuting && activeWorkflow && hasDraft && (
-              <div className="stream-message message-assistant">
-                <div className="message-body">
-                  <div className="assistant-card-actions">
-                    <button
-                      type="button"
-                      className="button-primary-compact"
-                      onClick={() => void handleExport()}
-                      disabled={isExporting}
-                    >
-                      {isExporting ? "Exporting..." : "Export .docx + .tex"}
-                    </button>
-                  </div>
-                  {exportNote?.id === activeWorkflow.workflow_id && (
-                    <div className="chat-prewrap" style={{ marginTop: 8 }}>
-                      {exportNote.text}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
 
             {revising && (
               <div className="stream-message message-user">
@@ -840,14 +773,23 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
                     <button
                       type="button"
                       className="button-primary-compact"
-                      onClick={() => void resolveRevision(true)}
+                      onClick={() => void handleRevision(true)}
                     >
                       Accept
                     </button>
+                    {typeof latestBody === "string" && proposal.result?.body && (
+                      <button
+                        type="button"
+                        className="button-secondary-compact"
+                        onClick={() => setIsComparing(true)}
+                      >
+                        Compare side by side
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="button-secondary-compact"
-                      onClick={() => void resolveRevision(false)}
+                      onClick={() => void handleRevision(false)}
                     >
                       Discard
                     </button>
@@ -868,6 +810,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
           placeholder={
             !selectedWorkspace
               ? "Select a workspace first..."
+              : isQuick
+                ? "Ask about the files in this project..."
               : canRevise
                 ? "Ask for a change to the draft (New Chat for a new task)..."
                 : "Ask anything or describe your research task..."
@@ -880,7 +824,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
         />
 
         <div className="agent-prompt-card-footer">
-          <span className="disclaimer-text">Enter to send · Shift+Enter for newline</span>
+          <label className="disclaimer-text" title="Answer from your files, without a research run">
+            <input
+              type="checkbox"
+              checked={isQuick}
+              onChange={(e) => setIsQuick(e.target.checked)}
+            />{" "}
+            Quick question{isAsking ? " · reading files..." : ""}
+          </label>
           <button
             className="agent-send-btn"
             onClick={handleSubmitGoal}
@@ -892,6 +843,16 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ isOpen, onToggle }) => {
           </button>
         </div>
       </div>
+    {isSettingsOpen && <ModelSettingsDialog onClose={() => setIsSettingsOpen(false)} />}
+      {isComparing && proposal?.result?.body && typeof latestBody === "string" && (
+        <DraftCompare
+          before={latestBody}
+          after={proposal.result.body}
+          onAccept={() => void handleRevision(true)}
+          onDiscard={() => void handleRevision(false)}
+          onClose={() => setIsComparing(false)}
+        />
+      )}
     </aside>
   );
 };

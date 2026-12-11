@@ -4,8 +4,17 @@ import React from "react";
  * The little Markdown the agents write: headings, bold, code, bullets and
  * quoted notes. Builds React elements only, so model text is never parsed as HTML.
  */
-function inline(text: string): React.ReactNode[] {
-  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((part, i) => {
+type Cite = ((id: string) => void) | undefined;
+
+function inline(text: string, onCite?: Cite): React.ReactNode[] {
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[FCPD]\d+\])/).map((part, i) => {
+    if (onCite && /^\[[FCPD]\d+\]$/.test(part)) {
+      return (
+        <button key={i} type="button" className="cite-link" onClick={() => onCite(part.slice(1, -1))}>
+          {part}
+        </button>
+      );
+    }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return <strong key={i}>{part.slice(2, -2)}</strong>;
     }
@@ -16,25 +25,53 @@ function inline(text: string): React.ReactNode[] {
   });
 }
 
-export const RichText: React.FC<{ text: string }> = ({ text }) => {
+export const RichText: React.FC<{ text: string; onCite?: Cite }> = ({ text, onCite }) => {
   const blocks: React.ReactNode[] = [];
   let lines: string[] = [];
   let quote: string[] = [];
   let code: string[] | null = null;
 
+  let table: string[] = [];
+
+  const flushTable = () => {
+    if (!table.length) return;
+    const rows = table
+      .filter((row) => !/^\|[\s:|-]+\|$/.test(row))
+      .map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
+    blocks.push(
+      <table key={blocks.length} className="rich-table">
+        <tbody>
+          {rows.map((cells, r) => (
+            <tr key={r}>
+              {cells.map((cell, c) =>
+                r === 0 ? (
+                  <th key={c}>{inline(cell, onCite)}</th>
+                ) : (
+                  <td key={c}>{inline(cell, onCite)}</td>
+                )
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+    table = [];
+  };
+
   const flush = () => {
+    flushTable();
     const prose = lines.join("\n").trim();
     if (prose) {
       blocks.push(
         <div key={blocks.length} className="rich-paragraph">
-          {inline(prose)}
+          {inline(prose, onCite)}
         </div>
       );
     }
     if (quote.length) {
       blocks.push(
         <blockquote key={blocks.length} className="rich-quote">
-          {inline(quote.join("\n"))}
+          {inline(quote.join("\n"), onCite)}
         </blockquote>
       );
     }
@@ -65,12 +102,20 @@ export const RichText: React.FC<{ text: string }> = ({ text }) => {
       continue;
     }
 
+    const row = line.trim();
+    if (row.startsWith("|") && row.endsWith("|") && row.length > 2) {
+      if (lines.length || quote.length) flush();
+      table.push(row);
+      continue;
+    }
+    flushTable();
+
     const heading = /^#{1,4}\s+(.*)$/.exec(line);
     if (heading) {
       flush();
       blocks.push(
         <div key={blocks.length} className="rich-heading">
-          {inline(heading[1])}
+          {inline(heading[1], onCite)}
         </div>
       );
     } else if (line.startsWith(">")) {

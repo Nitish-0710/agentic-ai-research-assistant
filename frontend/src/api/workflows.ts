@@ -73,6 +73,36 @@ export async function executeWorkflowApi(
 /**
  * Save the draft as .tex, .bib and .docx in the workspace (POST /api/v1/workflows/{id}/export).
  */
+export interface SourceEntry {
+  id: string;
+  label: string;
+  text: string;
+  url?: string | null;
+}
+
+export async function getSourcesApi(
+  token: string,
+  workflowId: string
+): Promise<SourceEntry[]> {
+  const res = await fetch(`${API_BASE_URL}/api/v1/workflows/${workflowId}/sources`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Could not load the sources.");
+  return res.json();
+}
+
+export async function saveDraftFileApi(
+  token: string,
+  workflowId: string
+): Promise<WorkflowStateRead> {
+  return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/draft-file`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
 export async function exportWorkflowApi(
   token: string,
   workflowId: string

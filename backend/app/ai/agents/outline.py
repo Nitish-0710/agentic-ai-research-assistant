@@ -80,6 +80,10 @@ class OutlineAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Generate a structured research paper outline from research context."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import outline
+
+            return await outline.make_outline(self, request)
 
         topic = request.input.get("topic") or request.objective
         if not topic or not str(topic).strip():

@@ -27,7 +27,10 @@ _SENTENCE_BREAK = re.compile(
 )
 # percentages, decimals, and integers of three digits or more
 _FIGURE = re.compile(
-    r"(?<![\w.\-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+\.\d+%?|\d+%|\d{3,})(?![\w]|\.\d)"
+    r"(?<![\w.\-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+\.\d+%?|\d+%|\d{3,}"
+    # a small whole number is a measurement when a unit follows it
+    r"|\d{1,2}(?=\s(?:seconds?|ms|minutes?|hours?|GB|MB)\b))"
+    r"(?![\w]|\.\d)"
 )
 # words that make a figure a measurement, which source code alone cannot show
 _RESULT = re.compile(
@@ -85,11 +88,15 @@ def _is_year(figure: str) -> bool:
 
 
 def verify(
-    draft: str, ledger: list[dict[str, str]], given_text: str = ""
+    draft: str,
+    ledger: list[dict[str, str]],
+    given_text: str = "",
+    check_claims: bool = True,
 ) -> Verification:
     """Strip invented citations, figures and claims about papers.
 
     ``given_text`` is material the user supplied, whose figures are theirs.
+    ``check_claims`` is off for text that is openly the author's interpretation.
     """
     result = Verification(text="")
     references = _MODEL_REFERENCES.search(draft)
@@ -151,9 +158,13 @@ def verify(
             if any(not _is_supported(f, pool) for f in figures):
                 result.removed_sentences.append(sentence.strip())
                 continue
-            papers = [i for i in cited if i.startswith("P")]
+            papers = [
+                i
+                for i in cited
+                if check_claims and (i.startswith("P") or entries.get(i, {}).get("page"))
+            ]
             passages = {i: supporting_passage(sentence, entries[i]) for i in papers}
-            unattributed = not cited and mentions_prior_work(sentence)
+            unattributed = check_claims and not cited and mentions_prior_work(sentence)
             if unattributed or any(p is None for p in passages.values()):
                 result.unsupported_claims.append(sentence.strip())
                 continue

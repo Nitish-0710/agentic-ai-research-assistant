@@ -1,58 +1,71 @@
 # Agentic AI Research Assistant
 
-This repository implements the Agentic AI Research Assistant according to the approved project documents in `docs/`.
+Ten specialised agents write a research paper from your project and real literature.
+You approve every command before it runs and the outline before any section is written.
+The design documents are in `docs/`.
 
-Phase 0 establishes the development and repository foundation only. It does not implement FastAPI application behavior, database schema, agents, orchestration, retrieval, memory, authentication, or user-facing application features.
+## The agents
 
-## Authoritative Baseline
+| # | Agent | What it adds to the paper |
+|---|-------|---------------------------|
+| 1 | Literature Search | Papers from OpenAlex, arXiv, CrossRef, Semantic Scholar, and pages of your PDFs |
+| 2 | Paper Analysis | Method, finding and limitation of each source, checked against its text |
+| 3 | Literature Review | One checked, cited sentence per source |
+| 4 | Research Gap | Gaps, labelled as interpretation |
+| 5 | Outline Generation | A section plan that you edit and approve |
+| 6 | Academic Writing | The sections, then a revision after review |
+| 7 | Citation | Checks every marker and formats the references |
+| 8 | Reviewer Simulation | Weak sections, which the writer then revises |
+| 9 | Conference Recommendation | Venues from publication records |
+| 10 | Journal Recommendation | Journals from publication records |
 
-- `docs/PRD.md`: product and requirement baseline
-- `docs/FSD.md`: functional baseline
-- `docs/AAS.md`: agentic AI and agent behavior baseline
-- `docs/SAD.md`: architecture baseline
-- `docs/TDD.md`: technical implementation baseline
+A code analysis step runs first when the paper is about your own project.
 
-## Baseline Stack
+## Run it
 
-| Area               | Technology            |
-| ------------------ | --------------------- |
-| Desktop            | Tauri                 |
-| Frontend           | React + TypeScript    |
-| Backend            | FastAPI + Python      |
-| AI orchestration   | LangGraph             |
-| LLM integration    | LangChain             |
-| Database           | PostgreSQL            |
-| ORM and migrations | SQLAlchemy + Alembic  |
-| Vector store       | ChromaDB initially    |
-| Embeddings         | Sentence Transformers |
-| Backend tests      | Pytest                |
-| Frontend tests     | React Testing Library |
-| Python quality     | Ruff + Black          |
-| Frontend quality   | ESLint + Prettier     |
-| Version control    | Git                   |
+Needs Python 3.12+, Node 20+, [Ollama](https://ollama.com) and PostgreSQL
+(or set `USE_EMBEDDED_DB=1` to use SQLite).
 
-## Repository Layout
-
-```text
-backend/              FastAPI backend foundation
-frontend/             React and TypeScript frontend foundation
-src-tauri/            Tauri desktop shell foundation
-research-workspace/   Local research workspace for development
-docs/                 Approved PRD, FSD, AAS, SAD, and TDD
+```powershell
+ollama pull qwen3.5:4b
 ```
 
-## Local Prerequisites
+```powershell
+ollama pull llama3.1:8b
+```
 
-Install these before implementation continues:
+```powershell
+.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --port 8000
+```
 
-- Git
-- Python 3.12 or newer
-- Node.js 20 or newer with npm working
-- Rust stable toolchain with Cargo
-- PostgreSQL
+```powershell
+npm run frontend:dev
+```
 
-## Phase Boundary
+The first visit asks you to create the account. Model, API key and a "is it running"
+check are behind the gear icon in the agent panel.
 
-Phase 0 answers: can this repository be developed consistently?
+## What you can ask
 
-Phase 1 should begin with the FastAPI backend foundation, configuration loading, PostgreSQL connectivity, Alembic setup, and a health endpoint.
+- "Write a research paper about my project. Run evaluate.py to get the results."
+- "Write a survey paper on federated learning."
+- Tick **Quick question** to ask about your files without a research run.
+
+Drafts open in the editor, changes show before and after, and export gives `.docx`,
+`.tex` and `.bib`.
+
+## What the checker can and cannot do
+
+It removes citations that match no source and figures that appear in no evidence, and
+flags paper claims the abstract does not support. It matches words, not meaning, so it
+misses some invented sentences. Measure it with:
+
+```powershell
+.venv\Scripts\python.exe backend\evaluation\run_checker_eval.py
+```
+
+## Tests
+
+```powershell
+.venv\Scripts\python.exe -m pytest backend/tests
+```

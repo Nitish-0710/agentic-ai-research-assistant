@@ -43,6 +43,11 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
   const [activeWorkflow, setActiveWorkflow] = useState<WorkflowStateRead | null>(null);
   const [workflowList, setWorkflowList] = useState<WorkflowSummaryItem[]>([]);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
+  const [liveRun, setLiveRun] = useState<{
+    workflowId: string;
+    label: string;
+    text: string;
+  } | null>(null);
   const [isLoadingWorkflow, setIsLoadingWorkflow] = useState<boolean>(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [checkpoints, setCheckpoints] = useState<CheckpointItem[]>([]);
@@ -74,6 +79,19 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
         for (;;) {
           try {
             await subscribeWorkflowEvents(token, targetId, (ev) => {
+              if (ev.event === "model_text") {
+                const label = String(ev.data.label ?? "");
+                const piece = String(ev.data.text ?? "");
+                // an empty piece starts a step; the tail of long text is enough
+                setLiveRun((current) => ({
+                  workflowId: targetId,
+                  label,
+                  text:
+                    piece && current?.label === label
+                      ? (current.text + piece).slice(-3000)
+                      : piece,
+                }));
+              }
               if (ev.event === "iteration_completed") {
                 void getWorkflowApi(token, targetId)
                   .then(apply)
@@ -92,6 +110,7 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
       };
 
       const promise = watch().finally(() => {
+        setLiveRun((current) => (current?.workflowId === targetId ? null : current));
         runWatchers.current.delete(targetId);
       });
       runWatchers.current.set(targetId, promise);
@@ -578,6 +597,7 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
         activeWorkflow,
         workflowList,
         isExecuting,
+        liveRun,
         isLoadingWorkflow,
         workflowError,
         checkpoints,

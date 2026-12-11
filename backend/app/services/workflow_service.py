@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.run_context import live_label, live_sink
 from app.ai.workflows.checkpoints import WorkflowCheckpointer, WorkflowCheckpoint
 from app.ai.workflows.execution import WorkflowExecutionEngine
 from app.ai.workflows.graph import create_workflow_graph
@@ -75,6 +76,16 @@ def recover_interrupted_workflows(session: Session) -> int:
             session.rollback()
             logger.warning("Could not recover workflow %s", wf_id, exc_info=True)
     return recovered
+
+
+def _draft_excerpt(state: WorkflowState) -> str:
+    from app.ai.export.service import NoDraftError, latest_draft
+
+    try:
+        draft = latest_draft(state.get("agent_results", []))
+    except NoDraftError:
+        return ""
+    return f" | Draft begins: {str(draft.get('body') or draft['written_text'])[:500]}"
 
 
 class WorkflowService:
@@ -245,10 +256,14 @@ class WorkflowService:
             persistence_service=self.persistence_service,
             session=self.session,
         )
-        iterations_limit = max_iterations if max_iterations is not None else 10
+        # a full paper runs a dozen agents and takes a local model a while
+        iterations_limit = max_iterations if max_iterations is not None else 40
         engine = WorkflowExecutionEngine(
             checkpointer=checkpointer,
             max_iterations=iterations_limit,
+            max_execution_seconds=3600.0,
+            max_total_tokens=500_000,
+            max_api_calls=60,
             persistence_service=self.persistence_service,
             session=self.session,
         )
@@ -282,6 +297,11 @@ class WorkflowService:
                 return  # published by the runtime manager once the run is released
             runtime_mgr.emit(wf_id, event, data)
 
+        live = live_sink.set(
+            lambda label, text: runtime_mgr.emit(
+                wf_id, "model_text", {"label": label, "text": text}
+            )
+        )
         resulting_state = engine.run(
             current_state,
             graph=create_workflow_graph(
@@ -293,6 +313,8 @@ class WorkflowService:
             should_cancel=(lambda: control.cancel_requested) if control else None,
             on_event=_on_event,
         )
+        live_sink.reset(live)
+        live_label.set(None)
 
         self.persistence_service.persist_checkpoint(wf_id, resulting_state)
 
@@ -308,6 +330,7 @@ class WorkflowService:
                         content=(
                             f"Goal: {goal} | Status: {resulting_state.get('status')} | "
                             f"Completed tasks: {completed_count}"
+                            f"{_draft_excerpt(resulting_state)}"
                         ),
                         category="WORKFLOW_SUMMARY",
                     )
@@ -560,6 +583,13 @@ class WorkflowService:
             )
             state["pending_approval"] = None
             state["awaiting_approval_reason"] = None
+            if approved and isinstance(pending, dict) and pending.get("type") == "outline":
+                # the owner's edited outline is what the writing agent follows
+                if user_input and user_input.strip():
+                    for response in state.get("agent_results", []):
+                        if getattr(response, "agent_id", "") == "outline_agent":
+                            response.result["outline"] = user_input.strip()
+                user_input = None
             if user_input:
                 state["user_feedback"] = user_input
 
@@ -701,6 +731,8 @@ class WorkflowService:
                 state["agent_results"] = hydrate_state({"agent_results": results})[
                     "agent_results"
                 ]
+                if state.get("draft_file"):
+                    self._write_draft_file(state)
             state["pending_revision"] = None
             self.persistence_service.persist_checkpoint(wf_id, state)
         return state
@@ -746,6 +778,34 @@ class WorkflowService:
             raise _conflict(str(exc)) from exc
         except OSError as exc:
             raise _conflict(f"Could not write the export: {exc}") from exc
+
+    def save_draft_file(
+        self,
+        current_user: UserModel,
+        workflow_id: UUID | str,
+    ) -> WorkflowState:
+        """Put the draft in the workspace so it can be opened in the editor."""
+        wf_id = str(workflow_id)
+        with self._exclusive(current_user, wf_id) as state:
+            self._write_draft_file(state)
+            self.persistence_service.persist_checkpoint(wf_id, state)
+        return state
+
+    def _write_draft_file(self, state: WorkflowState) -> None:
+        from app.ai.export.service import NoDraftError, save_draft
+
+        files = self.workspace_service.get_file_access(to_uuid(state["workspace_id"]))
+        try:
+            state["draft_file"] = save_draft(
+                str(state.get("goal", "")),
+                list(state.get("agent_results", [])),
+                files,
+                state.get("draft_file"),
+            )
+        except NoDraftError as exc:
+            raise _conflict(str(exc)) from exc
+        except OSError as exc:
+            raise _conflict(f"Could not write the draft: {exc}") from exc
 
     def get_checkpoint(
         self,

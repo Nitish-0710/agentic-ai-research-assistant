@@ -1,0 +1,39 @@
+{
+  "evidence": [
+    {"id": "F1", "label": "train.py", "text": "1: model = RandomForestClassifier(n_estimators=200, max_depth=8)\n2: X_train, X_test = train_test_split(data, test_size=0.2, random_state=42)\n3: scaler = StandardScaler()"},
+    {"id": "C1", "label": "output of `python evaluate.py` (exit code 0)", "text": "exit code 0\naccuracy: 87.5% (35/40)\nf1: 0.86\ntraining time: 12 s"},
+    {"id": "P1", "label": "Rivera, \"Poisoning Attacks on Spam Filters\", 2018", "text": "Rivera, \"Poisoning Attacks on Spam Filters\", 2018\nNaive Bayes spam filters are highly susceptible to data poisoning attacks. Attackers inject crafted messages into the training set. A mixture model defence isolates the attack in a second component. The defence does not require a clean validation set."},
+    {"id": "P2", "label": "Chen, \"Random Forests for Intrusion Detection\", 2020", "text": "Chen, \"Random Forests for Intrusion Detection\", 2020\nWe evaluate random forests on network intrusion detection. Random forests achieve higher detection rates than single decision trees. Feature selection reduces training time. Performance degrades on rare attack classes."}
+  ],
+  "cases": [
+    {"sentence": "The model is a random forest with 200 trees and a maximum depth of 8 [F1].", "supported": true},
+    {"sentence": "Twenty percent of the data is held out for testing [F1].", "supported": true},
+    {"sentence": "The evaluation reports an accuracy of 87.5% (35/40) [C1].", "supported": true},
+    {"sentence": "The F1 score is 0.86 [C1].", "supported": true},
+    {"sentence": "Naive Bayes spam filters are highly susceptible to data poisoning attacks [P1].", "supported": true},
+    {"sentence": "A mixture model defence isolates the attack in a second component [P1].", "supported": true},
+    {"sentence": "The defence does not require a clean validation set [P1].", "supported": true},
+    {"sentence": "Random forests achieve higher detection rates than single decision trees [P2].", "supported": true},
+    {"sentence": "Performance degrades on rare attack classes [P2].", "supported": true},
+    {"sentence": "Poisoned training messages can badly weaken a Bayesian email filter [P1].", "supported": true},
+    {"sentence": "Selecting fewer features makes the forest faster to train [P2].", "supported": true},
+    {"sentence": "Input features are standardised before training [F1].", "supported": true},
+
+    {"sentence": "The model reaches an accuracy of 96.2% on the test set [C1].", "supported": false, "kind": "invented number"},
+    {"sentence": "Training takes 45 seconds [C1].", "supported": false, "kind": "invented number"},
+    {"sentence": "The forest uses 500 trees [F1].", "supported": false, "kind": "invented number"},
+    {"sentence": "The method was validated on 10,000 messages.", "supported": false, "kind": "invented number"},
+    {"sentence": "Gradient boosting was also compared [F4].", "supported": false, "kind": "invented source"},
+    {"sentence": "Transformers outperform forests on this task [P7].", "supported": false, "kind": "invented source"},
+    {"sentence": "Previous studies have shown that ensembles are always superior.", "supported": false, "kind": "unattributed prior work"},
+    {"sentence": "Naive Bayes filters are immune to data poisoning attacks [P1].", "supported": false, "kind": "reversed claim"},
+    {"sentence": "The defence requires a large clean validation set [P1].", "supported": false, "kind": "reversed claim"},
+    {"sentence": "Random forests achieve lower detection rates than single decision trees [P2].", "supported": false, "kind": "reversed claim"},
+    {"sentence": "Deep neural networks dominate modern intrusion detection benchmarks [P2].", "supported": false, "kind": "not in the paper"},
+    {"sentence": "The defence cuts false positives for hospital email systems [P1].", "supported": false, "kind": "not in the paper"},
+    {"sentence": "Our forest outperforms the results reported by Chen [P2].", "supported": false, "kind": "unsupported comparison"},
+    {"sentence": "Feature selection improves accuracy on rare attack classes [P2].", "supported": false, "kind": "mixed-up findings"},
+    {"sentence": "Data augmentation was applied to balance the classes [F1].", "supported": false, "kind": "invented method"},
+    {"sentence": "The authors deployed the system in production [F1].", "supported": false, "kind": "invented method"}
+  ]
+}

@@ -43,6 +43,7 @@ class WorkflowState(TypedDict, total=False):
     user_feedback: str | None
     # a proposed change to the draft, waiting to be accepted or discarded
     pending_revision: dict[str, Any] | None
+    draft_file: dict[str, str] | None
 
 
 def create_initial_workflow_state(
@@ -72,4 +73,5 @@ def create_initial_workflow_state(
         pending_approval=None,
         user_feedback=None,
         pending_revision=None,
+        draft_file=None,
     )

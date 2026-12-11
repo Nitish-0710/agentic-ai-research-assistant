@@ -97,6 +97,10 @@ def to_docx(manuscript: Manuscript) -> bytes:
         elif block.kind == "code":
             run = document.add_paragraph().add_run(_ILLEGAL.sub("", block.text))
             run.font.name, run.font.size = "Courier New", Pt(8)
+        elif block.kind == "figure":
+            image = io.BytesIO(manuscript.images[block.rows[0][0]])
+            document.add_picture(image, width=Inches(3.3))
+            document.add_paragraph(f"Fig. 1. {block.text}")
         elif block.kind == "table":
             width = max(len(row) for row in block.rows)
             table = document.add_table(rows=len(block.rows), cols=width)

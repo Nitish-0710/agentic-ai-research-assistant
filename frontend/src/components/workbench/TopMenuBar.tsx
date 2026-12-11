@@ -12,31 +12,13 @@ import {
   IconFileText,
   IconRefresh,
   IconTrash,
-  IconLayers,
-  IconSearch,
-  IconBook,
-  IconLightbulb,
   IconInfo,
   IconWarning,
   IconCheck,
-  IconTerminal,
   IconSave,
 } from "../icons/SvgIcons";
 
-export type WorkbenchViewType =
-  | "progress"
-  | "search"
-  | "analysis"
-  | "review"
-  | "gaps"
-  | "outline"
-  | "writing"
-  | "citations"
-  | "recommendations"
-  | "reviewer"
-  | "evidence"
-  | "workspace-config"
-  | "workspaces-list";
+export type WorkbenchViewType = "writing" | "workspace-config" | "workspaces-list";
 
 interface TopMenuBarProps {
   activeView: WorkbenchViewType;
@@ -50,7 +32,7 @@ interface TopMenuBarProps {
   onOpenSearch?: (focusReplace?: boolean) => void;
 }
 
-type MenuKey = "file" | "edit" | "view" | "terminal" | "help" | null;
+type MenuKey = "file" | "edit" | "view" | "help" | null;
 
 export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   activeView,
@@ -384,19 +366,6 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <span className="item-label">Open Manuscript Editor</span>
                   {activeView === "writing" && <span className="item-shortcut"><IconCheck size={12} /></span>}
                 </button>
-                <button
-                  className={`menu-action-item ${activeView === "outline" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("outline");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconFileText size={14} /></span>
-                  <span className="item-label">Open Research Outline</span>
-                  {activeView === "outline" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
                 <div className="menu-divider" />
                 <button
                   className="menu-action-item"
@@ -477,175 +446,6 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <span className="item-icon">{isStatusBarOpen ? "☑" : "☐"}</span>
                   <span className="item-label">Bottom Status Bar</span>
                 </button>
-                <div className="menu-divider" />
-                <button
-                  className={`menu-action-item ${activeView === "progress" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("progress");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconLayers size={14} /></span>
-                  <span className="item-label">Workflow Progress & Execution</span>
-                  {activeView === "progress" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "search" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("search");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconSearch size={14} /></span>
-                  <span className="item-label">Literature Search Results</span>
-                  {activeView === "search" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "review" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("review");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconBook size={14} /></span>
-                  <span className="item-label">Literature Review Synthesis</span>
-                  {activeView === "review" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "gaps" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("gaps");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconLightbulb size={14} /></span>
-                  <span className="item-label">Identified Research Gaps</span>
-                  {activeView === "gaps" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "analysis" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("analysis");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconFileText size={14} /></span>
-                  <span className="item-label">Paper Analysis</span>
-                  {activeView === "analysis" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "outline" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("outline");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconLayers size={14} /></span>
-                  <span className="item-label">Research Outline</span>
-                  {activeView === "outline" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "writing" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("writing");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconPen size={14} /></span>
-                  <span className="item-label">Writing Editor</span>
-                  {activeView === "writing" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "citations" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("citations");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconBook size={14} /></span>
-                  <span className="item-label">Citations</span>
-                  {activeView === "citations" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "evidence" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("evidence");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconInfo size={14} /></span>
-                  <span className="item-label">Evidence & Sources</span>
-                  {activeView === "evidence" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "reviewer" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("reviewer");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconSparkles size={14} /></span>
-                  <span className="item-label">Reviewer Simulation</span>
-                  {activeView === "reviewer" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-                <button
-                  className={`menu-action-item ${activeView === "recommendations" ? "active" : ""}`}
-                  onClick={() => {
-                    closeMenu();
-                    onSelectView("recommendations");
-                  }}
-                  type="button"
-                  role="menuitem"
-                >
-                  <span className="item-icon"><IconSparkles size={14} /></span>
-                  <span className="item-label">Publication Recommendations</span>
-                  {activeView === "recommendations" && <span className="item-shortcut"><IconCheck size={12} /></span>}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* TERMINAL MENU */}
-          <div className="menu-item-wrapper">
-            <button
-              className={`menu-trigger-btn ${openMenu === "terminal" ? "active" : ""}`}
-              onClick={() => handleMenuClick("terminal")}
-              type="button"
-            >
-              Terminal
-            </button>
-            {openMenu === "terminal" && (
-              <div className="menu-dropdown-panel" role="menu">
-                <button
-                  className="menu-action-item"
-                  disabled
-                  type="button"
-                  role="menuitem"
-                  title="Integrated Terminal is coming in Phase 12.2"
-                >
-                  <span className="item-icon"><IconTerminal size={14} /></span>
-                  <span className="item-label">Integrated Terminal — Coming Soon</span>
-                </button>
               </div>
             )}
           </div>
@@ -663,7 +463,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               <div className="menu-dropdown-panel" role="menu">
                 <div className="menu-info-box">
                   <strong>Agentic AI Research Workbench</strong>
-                  <p>Phase 12.1 Desktop Presentation Architecture</p>
+                  <p>Ten agents that write papers from your project and real sources</p>
                 </div>
                 <div className="menu-divider" />
                 <div className="menu-info-box">

@@ -24,7 +24,7 @@ _NUMBERING = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+")
 
 @dataclass
 class Block:
-    kind: str  # heading, paragraph, bullet, numbered, code, table
+    kind: str  # heading, paragraph, bullet, numbered, code, table, figure
     text: str = ""
     level: int = 1
     rows: list[list[str]] = field(default_factory=list)
@@ -44,6 +44,7 @@ class Manuscript:
     title: str
     blocks: list[Block]
     references: list[Reference]
+    images: dict[str, bytes] = field(default_factory=dict)
 
 
 def title_from_goal(goal: str) -> str:

@@ -104,6 +104,7 @@ def to_latex(manuscript: Manuscript, bib_name: str = "references") -> str:
         r"\usepackage[T1]{fontenc}",
         r"\usepackage{cite}",
         r"\usepackage{url}",
+        r"\usepackage{graphicx}",
         "",
         r"\begin{document}",
         "",
@@ -145,6 +146,15 @@ def to_latex(manuscript: Manuscript, bib_name: str = "references") -> str:
             out += [r"\begin{verbatim}", code, r"\end{verbatim}"]
         elif block.kind == "table":
             out += _table(block, keys)
+        elif block.kind == "figure":
+            out += [
+                "",
+                r"\begin{figure}[htbp]",
+                r"\centering",
+                rf"\includegraphics[width=\linewidth]{{{block.rows[0][0]}}}",
+                rf"\caption{{{escape(block.text)}}}",
+                r"\end{figure}",
+            ]
     close_list()
 
     if manuscript.references:

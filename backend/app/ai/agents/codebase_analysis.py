@@ -144,6 +144,13 @@ class CodebaseAnalysisAgent(BaseAgent):
                 proposed_cmd["command"],
             )
 
+        # models prefix paths with the folder's own name, which then match nothing
+        prefix = f"{Path(workspace_root).name}/"
+        files_to_read = [
+            f.replace("\\", "/").removeprefix("./").removeprefix(prefix) for f in files_to_read
+        ]
+        files_to_read = [f for f in files_to_read if (Path(workspace_root) / f).is_file()]
+
         if not files_to_read:
             # Extract candidate file paths dynamically from the workspace tree
             for line in tree_text.splitlines():

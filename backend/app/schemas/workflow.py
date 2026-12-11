@@ -103,6 +103,7 @@ class WorkflowRead(BaseModel):
     pending_approval: dict[str, Any] | None = None
     user_feedback: str | None = None
     pending_revision: dict[str, Any] | None = None
+    draft_file: dict[str, str] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

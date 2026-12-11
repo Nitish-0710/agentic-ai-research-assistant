@@ -6,6 +6,8 @@ export interface WorkflowContextType {
   activeWorkflow: WorkflowStateRead | null;
   workflowList: WorkflowSummaryItem[];
   isExecuting: boolean;
+  /** what the running agent is doing, and the text it is writing */
+  liveRun: { workflowId: string; label: string; text: string } | null;
   isLoadingWorkflow: boolean;
   workflowError: string | null;
   checkpoints: CheckpointItem[];

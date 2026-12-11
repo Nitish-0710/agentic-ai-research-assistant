@@ -201,6 +201,10 @@ class ReviewerAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute reviewer simulation task."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import quality
+
+            return await quality.review_paper(self, request)
 
         inputs = _extract_reviewer_inputs(request)
         manuscript_text = inputs["manuscript_text"]

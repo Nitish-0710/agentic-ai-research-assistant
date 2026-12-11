@@ -1,6 +1,4 @@
 import React from "react";
-import { useAuth } from "../../auth/useAuth";
-import { useWorkspace } from "../../context/useWorkspace";
 import { useWorkflow } from "../../context/useWorkflow";
 import { LoadingSpinner } from "../LoadingSpinner";
 import { IconFolder, IconSparkles } from "../icons/SvgIcons";
@@ -18,8 +16,6 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   isAgentPanelOpen,
   onToggleAgentPanel,
 }) => {
-  const { userEmail } = useAuth();
-  const { selectedWorkspace } = useWorkspace();
   const { activeWorkflow, isExecuting } = useWorkflow();
 
   const completedCount = activeWorkflow?.completed_tasks?.length || 0;
@@ -50,19 +46,6 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <span>Agent</span>
         </button>
 
-        <div className="status-separator" />
-
-        {selectedWorkspace ? (
-          <div className="status-item ws-status-item" title={`Workspace root: ${selectedWorkspace.root_path}`}>
-            <span className="status-label">Workspace:</span>
-            <strong className="status-val">{selectedWorkspace.name}</strong>
-            <span className={`status-dot status-${selectedWorkspace.status.toLowerCase()}`} />
-          </div>
-        ) : (
-          <div className="status-item ws-status-item warning">
-            <span>No Workspace Selected</span>
-          </div>
-        )}
       </div>
 
       {/* Center items: Workflow & Task progress */}
@@ -76,7 +59,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <div className="status-item">
             <span className="status-label">Status:</span>
             <span className={`status-pill-mini status-${activeWorkflow.status.toLowerCase()}`}>
-              {activeWorkflow.status}
+              {activeWorkflow.status.charAt(0) +
+                activeWorkflow.status.slice(1).toLowerCase().replace(/_/g, " ")}
             </span>
             {totalTasks > 0 && (
               <span className="status-sub-metric">
@@ -91,17 +75,6 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         )}
       </div>
 
-      {/* Right items: User Session & System */}
-      <div className="status-bar-right">
-        <div className="status-item user-status">
-          <span className="user-dot-mini" />
-          <span className="user-email-mini">{userEmail || "Authenticated"}</span>
-        </div>
-        <div className="status-separator" />
-        <div className="status-item phase-info">
-          <span>Desktop Research Workbench</span>
-        </div>
-      </div>
     </footer>
   );
 };

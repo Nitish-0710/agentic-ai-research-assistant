@@ -41,6 +41,10 @@ class LiteratureReviewAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute literature synthesis and review generation task."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import knowledge
+
+            return await knowledge.review_literature(self, request)
 
         papers = request.input.get("papers") or (
             request.context.documents if request.context else []

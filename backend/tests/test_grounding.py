@@ -161,14 +161,24 @@ def test_citation_agent_never_turns_the_objective_into_a_source():
     assert response.warnings
 
 
-def test_paper_goals_follow_a_fixed_pipeline():
-    steps = [
-        t["required_capabilities"][0]
-        for t in Planner().decompose_goal("Write a research paper about my project")
+def _steps(goal):
+    return [t["required_capabilities"][0] for t in Planner().decompose_goal(goal)]
+
+
+def test_one_section_is_written_with_a_short_pipeline():
+    assert _steps("Write the results section for my project") == [
+        "codebase_analysis",
+        "literature_search",
+        "academic_writing",
     ]
-    assert steps == ["codebase_analysis", "literature_search", "academic_writing"]
-    survey = Planner().decompose_goal("Write a survey paper on federated learning")
-    assert survey[0]["required_capabilities"] == ["literature_search"]
+
+
+def test_a_full_paper_uses_all_ten_agents():
+    steps = _steps("Write a research paper about my project")
+    assert steps[0] == "codebase_analysis"
+    assert len(set(steps[1:])) == 10
+    survey = _steps("Write a survey paper on federated learning")
+    assert survey == steps[1:]
 
 
 def test_repeated_failure_ends_as_failed_not_completed():

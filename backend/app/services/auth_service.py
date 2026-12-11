@@ -27,6 +27,17 @@ class AuthService:
         pwd_hash = hash_password(password)
         return self.repository.create(email=email, password_hash=pwd_hash)
 
+    def has_users(self) -> bool:
+        return self.repository.session.query(UserModel.id).first() is not None
+
+    def change_password(self, email: str, current: str, new: str) -> bool:
+        user = self.authenticate_user(email, current)
+        if user is None:
+            return False
+        user.password_hash = hash_password(new)
+        self.repository.session.commit()
+        return True
+
     def authenticate_user(self, email: str, password: str) -> UserModel | None:
         """Authenticate user credentials. Returns UserModel on success, None on failure."""
         user = self.repository.get_by_email(email)

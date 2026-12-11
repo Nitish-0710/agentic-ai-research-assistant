@@ -41,6 +41,10 @@ class PaperAnalysisAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute research paper content analysis task."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import knowledge
+
+            return await knowledge.analyse_papers(self, request)
 
         documents = list(request.context.documents) if request.context else []
         if not documents and "documents" in request.input and isinstance(request.input["documents"], list):

@@ -34,6 +34,21 @@ cancel_check: ContextVar[Callable[[], bool] | None] = ContextVar(
 usage_meter: ContextVar[UsageMeter | None] = ContextVar("usage_meter", default=None)
 
 
+# receives (what is being done, new text) so the app can show a run as it happens
+live_sink: ContextVar[Callable[[str, str], None] | None] = ContextVar(
+    "live_sink", default=None
+)
+# set only while text worth reading is being written
+live_label: ContextVar[str | None] = ContextVar("live_label", default=None)
+
+
+def announce(label: str, stream: bool = False) -> None:
+    sink = live_sink.get()
+    live_label.set(label if stream else None)
+    if sink is not None:
+        sink(label, "")
+
+
 def record_tokens(total_tokens: int) -> None:
     meter = usage_meter.get()
     if meter is not None:

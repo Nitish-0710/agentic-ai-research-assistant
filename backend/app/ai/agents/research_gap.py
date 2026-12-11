@@ -41,6 +41,10 @@ class ResearchGapAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute research gap discovery and analysis task."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import knowledge
+
+            return await knowledge.find_gaps(self, request)
 
         context_docs = request.context.documents if request.context else []
         literature_data = request.input.get("literature_data") or request.input.get("content") or context_docs

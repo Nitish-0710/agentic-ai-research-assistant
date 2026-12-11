@@ -39,26 +39,14 @@ SessionLocal = sessionmaker(
 
 
 def init_embedded_db() -> None:
-    """Create tables and seed a default local user when running with embedded SQLite."""
+    """Create tables when running with embedded SQLite.
+
+    No account is created here: the first person to open the app makes their own.
+    """
     if not is_sqlite:
         return
 
     import app.models  # noqa: F401
-    from app.core.security import hash_password
     from app.database.base import Base
-    from app.models.user import UserModel
 
     Base.metadata.create_all(bind=engine)
-
-    session = SessionLocal()
-    try:
-        if session.query(UserModel).first() is None:
-            default_user = UserModel(
-                email="testuser@example.com",
-                password_hash=hash_password("ValidPassword123"),
-                is_active=True,
-            )
-            session.add(default_user)
-            session.commit()
-    finally:
-        session.close()

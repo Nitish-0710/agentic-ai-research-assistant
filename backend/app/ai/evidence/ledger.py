@@ -96,6 +96,13 @@ def build_ledger(
             }
             add("P", key, label, f"{label}\n{abstract or NO_ABSTRACT}", paper=metadata)
 
+    # pages of the owner's own PDFs, read by the literature search agent
+    for response in results or []:
+        data = _get(response, "result")
+        for page in (data.get("library") if isinstance(data, dict) else None) or []:
+            label = f"{page['file']}, p. {page['page']}"
+            add("D", label, label, str(page["text"]), page=page["page"])
+
     for document in documents or []:
         text = _get(document, "content") or _get(document, "text")
         if not isinstance(text, str):

@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createFirstAccountApi, setupStatusApi } from "../api/auth";
 import { useAuth } from "../auth/useAuth";
 import { LoadingSpinner } from "./LoadingSpinner";
 
@@ -7,6 +8,14 @@ export const LoginForm: React.FC = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
+  // a fresh installation has no account yet, so the first visitor makes one
+  const [needsAccount, setNeedsAccount] = useState(false);
+
+  useEffect(() => {
+    setupStatusApi()
+      .then((status) => setNeedsAccount(status.needs_account))
+      .catch(() => setNeedsAccount(false)); // sign-in will report the problem
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -21,6 +30,20 @@ export const LoginForm: React.FC = () => {
     if (!password) {
       setValidationError("Please enter your password.");
       return;
+    }
+
+    if (needsAccount) {
+      if (password.length < 8) {
+        setValidationError("Choose a password of at least 8 characters.");
+        return;
+      }
+      try {
+        await createFirstAccountApi({ email: trimmedEmail, password });
+        setNeedsAccount(false);
+      } catch (err: unknown) {
+        setValidationError(err instanceof Error ? err.message : "Could not create the account.");
+        return;
+      }
     }
 
     try {
@@ -41,7 +64,9 @@ export const LoginForm: React.FC = () => {
           </div>
           <h1 className="login-title">Agentic AI Research Assistant</h1>
           <p className="login-subtitle">
-            Sign in to access your intelligent research writing and publication workspace
+            {needsAccount
+              ? "Create your account. It stays on this computer."
+              : "Sign in to access your intelligent research writing and publication workspace"}
           </p>
         </div>
 
@@ -101,13 +126,13 @@ export const LoginForm: React.FC = () => {
             {isLoading ? (
               <LoadingSpinner size="small" label="Authenticating..." />
             ) : (
-              "Sign In"
+              needsAccount ? "Create account" : "Sign In"
             )}
           </button>
         </form>
 
         <div className="login-footer">
-          <span className="secure-badge">🔒 Authenticated Session</span>
+          <span className="secure-badge">🔒 Your account is stored on this computer</span>
         </div>
       </div>
     </div>

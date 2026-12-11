@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from dataclasses import dataclass
 from functools import lru_cache
@@ -40,6 +41,15 @@ def _get_env(name: str, default: str, env_file_values: dict[str, str]) -> str:
 def _get_bool_env(name: str, default: bool, env_file_values: dict[str, str]) -> bool:
     value = _get_env(name, str(default), env_file_values).lower()
     return value in {"1", "true", "yes", "on"}
+
+
+def _local_secret() -> str:
+    """A signing key made on first start and kept on this machine only."""
+    path = APP_DATA_DIR / "jwt_secret"
+    if not path.exists():
+        APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(secrets.token_urlsafe(48), encoding="utf-8")
+    return path.read_text(encoding="utf-8").strip()
 
 
 @dataclass(frozen=True)
@@ -109,12 +119,13 @@ def get_settings() -> Settings:
             "SEMANTIC_SCHOLAR_API_KEY", "", env_file_values
         ),
         default_llm_provider=_get_env(
-            "DEFAULT_LLM_PROVIDER", "openai", env_file_values
+            "DEFAULT_LLM_PROVIDER", "ollama", env_file_values
         ),
-        default_llm_model=_get_env("DEFAULT_LLM_MODEL", "gpt-4o-mini", env_file_values),
+        default_llm_model=_get_env("DEFAULT_LLM_MODEL", "llama3.1:8b", env_file_values),
         llm_temperature=float(_get_env("LLM_TEMPERATURE", "0.0", env_file_values)),
         ollama_base_url=_get_env(
-            "OLLAMA_BASE_URL", "http://localhost:11434", env_file_values
+            # "localhost" takes seconds to resolve on some Windows machines
+            "OLLAMA_BASE_URL", "http://127.0.0.1:11434", env_file_values
         ),
         ollama_coordinator_model=_get_env(
             "OLLAMA_COORDINATOR_MODEL", "qwen3.5:4b", env_file_values
@@ -127,7 +138,8 @@ def get_settings() -> Settings:
             "JWT_SECRET_KEY",
             _get_env("SECRET_KEY", "", env_file_values),
             env_file_values,
-        ),
+        )
+        or _local_secret(),
         jwt_algorithm=_get_env("JWT_ALGORITHM", "HS256", env_file_values),
         access_token_expire_minutes=int(
             _get_env("ACCESS_TOKEN_EXPIRE_MINUTES", "60", env_file_values)

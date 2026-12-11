@@ -366,6 +366,10 @@ class CitationAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute citation generation, formatting, and metadata validation."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import quality
+
+            return await quality.audit_citations(self, request)
 
         style_raw = (
             request.input.get("style")

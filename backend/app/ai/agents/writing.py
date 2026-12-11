@@ -167,6 +167,12 @@ class WritingAgent(BaseAgent):
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Generate or improve structured academic writing from research context / outline."""
         self.validate_request(request)
+        if request.input.get("team"):
+            from app.ai.team import manuscript
+
+            if request.input.get("stage") == "revise":
+                return await manuscript.apply_review(self, request)
+            return await manuscript.write_paper(self, request)
 
         topic: str = str(
             request.input.get("topic") or request.objective or ""

@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 
 from app.ai.llm.contracts import LLMMessage, LLMRequest, LLMResponse
 from app.ai.llm.exceptions import LLMConfigurationError, LLMProviderError
-from app.core.run_context import record_tokens
+from app.core.run_context import live_label, live_sink, record_tokens
 from app.core.config import get_settings
 
 
@@ -175,6 +175,34 @@ class OllamaLLMService(LLMService):
             messages.append({"role": "user", "content": request.prompt})
         return messages
 
+    async def _stream(
+        self, client: Any, payload: dict[str, Any], sink: Any, label: str
+    ) -> dict[str, Any]:
+        """Same reply as a plain request, passing the text on as it arrives."""
+        import json
+
+        parts: list[str] = []
+        pending = ""
+        final: dict[str, Any] = {}
+        async with client.stream(
+            "POST", f"{self.base_url}/api/chat", json={**payload, "stream": True}
+        ) as resp:
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                if not line.strip():
+                    continue
+                final = json.loads(line)
+                piece = str((final.get("message") or {}).get("content") or "")
+                parts.append(piece)
+                pending += piece
+                # a few updates a second are enough to read along
+                if len(pending) >= 60:
+                    sink(label, pending)
+                    pending = ""
+        if pending:
+            sink(label, pending)
+        return {**final, "message": {"content": "".join(parts)}}
+
     async def generate(self, request: LLMRequest) -> LLMResponse:
         import asyncio
         import httpx
@@ -212,9 +240,13 @@ class OllamaLLMService(LLMService):
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(300.0, connect=10.0)
                 ) as client:
-                    resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-                    resp.raise_for_status()
-                    data = resp.json()
+                    sink, label = live_sink.get(), live_label.get()
+                    if sink is not None and label is not None:
+                        data = await self._stream(client, payload, sink, label)
+                    else:
+                        resp = await client.post(f"{self.base_url}/api/chat", json=payload)
+                        resp.raise_for_status()
+                        data = resp.json()
 
                 content = str((data.get("message") or {}).get("content") or "")
                 prompt_tokens = int(data.get("prompt_eval_count") or 0)
@@ -276,7 +308,7 @@ def is_ollama_available(base_url: str | None = None) -> bool:
 
     url = (base_url or get_settings().ollama_base_url).rstrip("/")
     try:
-        resp = httpx.get(f"{url}/api/tags", timeout=2.5)
+        resp = httpx.get(f"{url}/api/tags", timeout=5.0)
         return resp.status_code == 200
     except Exception:
         return False

@@ -103,6 +103,12 @@ class LiteratureSearchAgent(BaseAgent):
                 error="ToolRegistry is required for LiteratureSearchAgent tool execution.",
             )
 
+        from app.ai.evidence.library import read_library
+
+        library = read_library(
+            str(request.context.metadata.get("workspace_root") or ""),
+            f"{request.input.get('goal') or ''} {query}",
+        )
         query = await self._search_query(request, str(query).strip())
         limit = request.input.get("limit", 10)
         tool_req = ToolRequest(
@@ -133,7 +139,7 @@ class LiteratureSearchAgent(BaseAgent):
                 error=f"Controlled tool search failed: {exc}",
             )
 
-        if not tool_resp.success:
+        if not tool_resp.success and not library:
             return AgentResponse(
                 execution_id=request.execution_id,
                 agent_id=self.agent_id,
@@ -141,7 +147,7 @@ class LiteratureSearchAgent(BaseAgent):
                 error=tool_resp.error or "Academic search tool returned failure.",
             )
 
-        papers = tool_resp.result.get("papers", [])
+        papers = tool_resp.result.get("papers", []) if tool_resp.success else []
         sources = [
             {
                 "paper_id": p.get("paper_id"),
@@ -164,9 +170,12 @@ class LiteratureSearchAgent(BaseAgent):
                 "query": query,
                 "total_results": tool_resp.result.get("total_results", len(papers)),
                 "papers": papers,
+                "library": library,
             },
             evidence=papers,
             sources=sources,
             confidence=0.9 if papers else 0.5,
-            warnings=[] if papers else ["No academic literature results were found for query."],
+            warnings=[]
+            if papers
+            else [tool_resp.error or "No academic literature results were found for query."],
         )

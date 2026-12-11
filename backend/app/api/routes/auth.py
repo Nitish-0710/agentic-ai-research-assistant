@@ -1,10 +1,51 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.dependencies.auth import get_auth_service
-from app.schemas.auth import LoginRequest, TokenResponse
+from app.api.dependencies.auth import get_auth_service, get_current_user
+from app.models.user import UserModel
+from app.schemas.auth import (
+    LoginRequest,
+    PasswordChangeRequest,
+    SetupRequest,
+    SetupStatus,
+    TokenResponse,
+)
 from app.services.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/setup", response_model=SetupStatus)
+def setup_status(
+    auth_service: AuthService = Depends(get_auth_service),
+) -> SetupStatus:
+    """Say whether this installation still needs its first account."""
+    return SetupStatus(needs_account=not auth_service.has_users())
+
+
+@router.post("/setup", response_model=TokenResponse, status_code=201)
+def create_first_account(
+    payload: SetupRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> TokenResponse:
+    """Create the first account. Refused once any account exists."""
+    if auth_service.has_users():
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account already exists.")
+    user = auth_service.register_user(payload.email, payload.password)
+    return TokenResponse(
+        access_token=auth_service.create_token_for_user(user), token_type="bearer"
+    )
+
+
+@router.post("/password", status_code=204)
+def change_password(
+    payload: PasswordChangeRequest,
+    current_user: UserModel = Depends(get_current_user),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> None:
+    if not auth_service.change_password(
+        current_user.email, payload.current_password, payload.new_password
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong.")
 
 
 @router.post("/login", response_model=TokenResponse)

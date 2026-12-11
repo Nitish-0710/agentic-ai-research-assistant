@@ -18,7 +18,7 @@ const AppShellMainContent: React.FC = () => {
   const [activeView, setActiveView] = useState<WorkbenchViewType>("writing");
   const [activeSidebarTab, setActiveSidebarTab] = useState<"explorer" | "search">("explorer");
   const [focusReplaceTrigger, setFocusReplaceTrigger] = useState(false);
-  const [isExplorerOpen, setIsExplorerOpen] = useState(true);
+  const [isExplorerOpen, setIsExplorerOpen] = useState(() => window.innerWidth >= 1100);
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(true);
   const [isStatusBarOpen, setIsStatusBarOpen] = useState(true);
   const [leftPaneWidth, setLeftPaneWidth] = useState<number>(() => {
@@ -97,6 +97,14 @@ const AppShellMainContent: React.FC = () => {
       setActiveSidebarTab(tab);
     }
   };
+
+  // narrow windows give the paper the room the file list would take
+  useEffect(() => {
+    const narrow = window.matchMedia("(max-width: 1099px)");
+    const onChange = () => setIsExplorerOpen(!narrow.matches);
+    narrow.addEventListener("change", onChange);
+    return () => narrow.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {

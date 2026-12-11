@@ -33,7 +33,7 @@ def test_conference_agent_initialization():
     assert agent.name == "Conference Recommendation Agent"
     assert "conference_recommendation" in agent.capabilities
     assert "venue_selection" in agent.capabilities
-    assert agent.allowed_tools == []
+    assert agent.allowed_tools == ["venue_search"]
 
 
 def test_conference_agent_execution():
@@ -131,7 +131,7 @@ def test_journal_agent_initialization():
     assert agent.name == "Journal Recommendation Agent"
     assert "journal_recommendation" in agent.capabilities
     assert "venue_selection" in agent.capabilities
-    assert agent.allowed_tools == []
+    assert agent.allowed_tools == ["venue_search"]
 
 
 def test_journal_agent_execution():

@@ -69,8 +69,8 @@ class AgentRegistry:
         self.register(OutlineAgent(llm_service=writer_llm))
         self.register(WritingAgent(llm_service=writer_llm))
         self.register(CitationAgent(llm_service=fast_llm))
-        self.register(ConferenceAgent(llm_service=writer_llm))
-        self.register(JournalAgent(llm_service=writer_llm))
+        self.register(ConferenceAgent(llm_service=writer_llm, tool_registry=tool_registry))
+        self.register(JournalAgent(llm_service=writer_llm, tool_registry=tool_registry))
         self.register(ReviewerAgent(llm_service=writer_llm))
 
     def unregister(self, agent_id: str) -> bool:
@@ -139,6 +139,7 @@ def get_default_agent_registry() -> AgentRegistry:
     """
     import os
 
+    from app.ai.llm import preferences
     from app.ai.llm.exceptions import LLMConfigurationError
     from app.ai.llm.service import (
         MockLLMService,
@@ -156,6 +157,7 @@ def get_default_agent_registry() -> AgentRegistry:
         SemanticScholarSearchProvider,
     )
     from app.ai.tools.registry import ToolRegistry
+    from app.ai.tools.venue_search import VenueSearchTool
     from app.core.config import get_settings
 
     settings = get_settings()
@@ -195,21 +197,35 @@ def get_default_agent_registry() -> AgentRegistry:
     tool_registry.register(WorkspaceReadFileTool())
     tool_registry.register(WorkspaceSearchCodeTool())
     tool_registry.register(WorkspaceCommandTool())
+    tool_registry.register(VenueSearchTool())
 
     fast_llm = None
     writer_llm = None
-    try:
-        llm_service = get_llm_service()
-    except LLMConfigurationError:
+    llm_service = None
+    chosen = preferences.load()
+    provider = chosen.get("provider") or settings.default_llm_provider.lower()
+    if provider != "ollama":
+        try:
+            llm_service = get_llm_service(
+                provider=provider,
+                model_name=chosen.get("writer_model"),
+                api_key=chosen.get("api_key"),
+            )
+        except LLMConfigurationError:
+            pass  # no usable cloud key: fall back to the local models
+    if llm_service is None:
+        # model names saved for a cloud provider mean nothing to Ollama
+        local = chosen if provider == "ollama" else {}
         if is_ollama_available(settings.ollama_base_url):
             fast_llm = OllamaLLMService(
-                model_name=settings.ollama_coordinator_model,
+                model_name=local.get("coordinator_model")
+                or settings.ollama_coordinator_model,
                 base_url=settings.ollama_base_url,
                 temperature=settings.llm_temperature,
                 num_ctx=settings.ollama_num_ctx,
             )
             writer_llm = OllamaLLMService(
-                model_name=settings.ollama_writer_model,
+                model_name=local.get("writer_model") or settings.ollama_writer_model,
                 base_url=settings.ollama_base_url,
                 temperature=settings.llm_temperature,
                 num_ctx=settings.ollama_num_ctx,

@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 
+from app.ai.evidence.ledger import build_ledger
 from app.ai.workflows.runtime_manager import get_workflow_runtime_manager
 from app.api.dependencies.auth import get_current_user
 from app.api.dependencies.workflow import get_workflow_service
@@ -151,6 +152,17 @@ def export_workflow(
     return WorkflowExportResponse(files=files)
 
 
+@router.post("/{workflow_id}/draft-file", response_model=WorkflowRead)
+def save_draft_file(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowRead:
+    """Save the draft as a Markdown file in the workspace, at the owner's request."""
+    state = service.save_draft_file(current_user=current_user, workflow_id=workflow_id)
+    return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
 @router.get("/{workflow_id}/events")
 async def stream_workflow_events(
     workflow_id: UUID,
@@ -168,6 +180,25 @@ async def stream_workflow_events(
             "Connection": "keep-alive",
         },
     )
+
+
+@router.get("/{workflow_id}/sources")
+def list_sources(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> list[dict]:
+    """Everything the draft may cite, so the owner can read behind a marker."""
+    state = service.get_workflow(current_user, workflow_id)
+    return [
+        {
+            "id": entry["id"],
+            "label": entry["label"],
+            "text": entry["text"],
+            "url": (entry.get("paper") or {}).get("url"),
+        }
+        for entry in build_ledger(state.get("agent_results", []))
+    ]
 
 
 @router.get("/{workflow_id}", response_model=WorkflowRead)

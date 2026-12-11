@@ -61,12 +61,14 @@ export interface WorkflowStateRead {
   context?: Record<string, unknown> | null;
   awaiting_approval_reason?: string | null;
   pending_revision?: PendingRevision | null;
+  draft_file?: { path: string } | null;
   pending_approval?: {
     type?: string;
     command?: string;
     cwd?: string;
     reason?: string;
     task_id?: string;
+    outline?: string;
   } | null;
 }
 
@@ -101,4 +103,6 @@ export interface PendingRevision {
   instruction: string;
   before: string;
   after: string;
+  /** the whole draft as it would be after accepting */
+  result?: { body?: string };
 }

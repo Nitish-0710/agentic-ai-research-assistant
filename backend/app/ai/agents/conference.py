@@ -96,6 +96,7 @@ class ConferenceAgent(BaseAgent):
         self,
         definition: AgentDefinition | None = None,
         llm_service: LLMService | None = None,
+        tool_registry: Any | None = None,
     ) -> None:
         def_to_use = definition or AgentDefinition(
             agent_id="conference_agent",
@@ -116,13 +117,18 @@ class ConferenceAgent(BaseAgent):
                 "matching_criteria",
                 "recommendation_explanation",
             ],
-            allowed_tools=[],
+            allowed_tools=["venue_search"],
         )
         super().__init__(definition=def_to_use, llm_service=llm_service)
+        self.tool_registry = tool_registry
 
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute conference recommendation task."""
         self.validate_request(request)
+        if request.input.get("team") and self.tool_registry is not None:
+            from app.ai.team import venues
+
+            return await venues.recommend(self, request, "conference")
 
         inputs = _extract_conference_inputs(request)
         topic = inputs["topic"]

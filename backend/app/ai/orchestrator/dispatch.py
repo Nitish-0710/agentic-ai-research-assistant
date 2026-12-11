@@ -6,6 +6,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from app.core.run_context import announce
 from app.ai.agents.contracts import AgentRequest
 from app.ai.evidence.ledger import build_ledger
 from app.ai.orchestrator.registry import AgentRegistry
@@ -33,6 +34,16 @@ def _run_coroutine(coro: Any) -> Any:
             return future.result()
     else:
         return asyncio.run(run_cancellable(coro))
+
+
+def latest_artifacts(agent_results: list[Any]) -> dict[str, dict[str, Any]]:
+    """Each agent's most recent successful result, for the agents that follow."""
+    found: dict[str, dict[str, Any]] = {}
+    for response in agent_results:
+        data = getattr(response, "result", None)
+        if data and str(getattr(response, "status", "")).endswith("COMPLETED"):
+            found[response.agent_id] = data
+    return found
 
 
 class AgentDispatcher:
@@ -93,7 +104,10 @@ class AgentDispatcher:
             context_payload = ContextPackage()
 
         workspace_id = state.get("workspace_id")
-        if self.context_manager is not None and workspace_id:
+        task_input = current_task.get("input") or {}
+        # the team works only from what its own agents recorded, so IDs stay stable
+        team = bool(task_input.get("team"))
+        if self.context_manager is not None and workspace_id and not team:
             try:
                 query_text = current_task.get("objective") or state.get("goal", "")
                 rag_package = _run_coroutine(
@@ -145,7 +159,10 @@ class AgentDispatcher:
                 pass
 
         context_payload.metadata["evidence"] = build_ledger(
-            state.get("agent_results", []), context_payload.documents
+            state.get("agent_results", []), [] if team else context_payload.documents
+        )
+        context_payload.metadata["artifacts"] = latest_artifacts(
+            state.get("agent_results", [])
         )
 
         request = AgentRequest(
@@ -173,6 +190,10 @@ class AgentDispatcher:
                     agent.validate_request(request)
 
                 api_calls_count += 1
+                announce(
+                    str(current_task.get("objective", "")).split(" for: ")[0],
+                    stream=agent_id == "writing_agent",
+                )
                 exec_res = agent.execute(request)
                 if asyncio.iscoroutine(exec_res) or hasattr(exec_res, "__await__"):
                     response = _run_coroutine(exec_res)
@@ -240,6 +261,15 @@ class AgentDispatcher:
         }
 
         res_dict = getattr(response, "result", None)
+        if is_successful and isinstance(res_dict, dict) and res_dict.get("needs_outline_approval"):
+            result_state["status"] = WorkflowStatus.WAITING_FOR_USER
+            result_state["awaiting_approval_reason"] = "Check the outline before writing starts."
+            result_state["pending_approval"] = {
+                "type": "outline",
+                "outline": res_dict["outline"],
+                "task_id": task_id,
+            }
+
         if is_successful and isinstance(res_dict, dict) and res_dict.get("proposed_command"):
             cmd = str(res_dict["proposed_command"])
             cwd = str(res_dict.get("cwd") or ws_root or "")

@@ -84,6 +84,65 @@ def paper_pipeline(goal: str, criteria: list[str]) -> list[dict[str, Any]]:
     ]
 
 
+_FULL_PAPER = re.compile(
+    r"\b(?:full|complete|whole|research|survey|journal|conference)\s+paper\b|"
+    r"\bpaper\s+(?:about|on|for|regarding)\b|\bmanuscript\b|\bliterature survey\b",
+    re.IGNORECASE,
+)
+_PART_ONLY = re.compile(r"\b(?:section|paragraph|abstract only|outline only)\b", re.IGNORECASE)
+
+
+def wants_full_paper(goal: str) -> bool:
+    return bool(_FULL_PAPER.search(goal)) and not _PART_ONLY.search(goal)
+
+
+# the ten specialised agents, in the order their work depends on each other
+_TEAM = (
+    ("literature_search", "Search the literature"),
+    ("paper_analysis", "Analyse each paper"),
+    ("literature_review", "Review the literature"),
+    ("research_gap_analysis", "Find research gaps"),
+    ("outline_generation", "Plan the paper"),
+    ("academic_writing", "Write the paper"),
+    ("citation_generation", "Check the citations"),
+    ("peer_review", "Review the paper"),
+    ("academic_writing", "Revise after review"),
+    ("conference_recommendation", "Suggest conferences"),
+    ("journal_recommendation", "Suggest journals"),
+)
+
+
+def team_pipeline(goal: str, criteria: list[str]) -> list[dict[str, Any]]:
+    """The full paper: every specialised agent, each building on the ones before."""
+    steps = list(_TEAM)
+    if _PROJECT_GOAL.search(goal):
+        steps.insert(0, ("codebase_analysis", "Inspect the project and collect evidence"))
+
+    tasks = []
+    for index, (capability, objective) in enumerate(steps, start=1):
+        task_input: dict[str, Any] = {"goal": goal, "success_criteria": criteria, "team": True}
+        if capability == "outline_generation":
+            task_input["require_approval"] = True
+        if objective.startswith("Revise"):
+            task_input["stage"] = "revise"
+        if capability == "literature_search":
+            task_input |= {"query": goal, "limit": 12}
+        tasks.append(
+            {
+                "id": f"task_{index}",
+                "task_id": f"task_{index}",
+                "task_ref": f"task_{index}",
+                "objective": f"{objective} for: {goal}",
+                "required_capabilities": [capability],
+                "dependencies": [f"task_{index - 1}"] if index > 1 else [],
+                "priority": index,
+                "status": "PENDING",
+                "input": task_input,
+            }
+        )
+    return tasks
+
+
 class Planner:
     """Initial goal decomposition and task planner per TDD §22."""
 
@@ -158,6 +217,8 @@ class Planner:
         per TDD §22.1 and §22.3.
         """
         criteria = success_criteria or []
+        if wants_full_paper(goal):
+            return team_pipeline(goal, criteria)
         if _WRITING_GOAL.search(goal):
             return paper_pipeline(goal, criteria)
 
