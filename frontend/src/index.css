@@ -4383,7 +4383,7 @@ code {
 /* ---------- accessibility ---------- */
 :focus-visible { outline: 2px solid var(--link-color) !important; outline-offset: 1px; }
 button { min-height: 24px; }
-.button-primary-compact, .button-primary { color: var(--on-accent); }
+.button-primary-compact, .button-primary, .submit-button { color: var(--on-accent); }
 
 /* ---------- research run in the centre ---------- */
 .center-switch { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border-subtle); }
@@ -4442,3 +4442,7 @@ button { min-height: 24px; }
   .workbench-right-pane { max-width: 320px; }
   .source-drawer { width: 55%; }
 }
+
+/* ---------- waiting for the backend to start ---------- */
+.backend-gate { height: 100vh; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center;
+  color: var(--text-primary); font-size: var(--text-sm); text-align: center; padding: 20px; }

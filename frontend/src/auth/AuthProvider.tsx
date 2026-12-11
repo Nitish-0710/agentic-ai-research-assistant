@@ -1,4 +1,5 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
+import { SESSION_EXPIRED_EVENT } from "../api/client";
 import { AuthContextType, LoginRequest } from "../types/auth";
 import { loginApi } from "../api/auth";
 import { authStorage } from "./storage";
@@ -47,6 +48,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setError(null);
     authStorage.clearSession();
   }, []);
+
+  // back to the sign-in page when the saved token stops working
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED_EVENT, logout);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, logout);
+  }, [logout]);
 
   const clearError = useCallback(() => {
     setError(null);

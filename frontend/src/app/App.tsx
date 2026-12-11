@@ -2,6 +2,7 @@ import React from "react";
 import { useAuth } from "../auth/useAuth";
 import { LoginForm } from "../components/LoginForm";
 import { AppShell } from "../components/AppShell";
+import { BackendGate } from "./BackendGate";
 
 const AppContent: React.FC = () => {
   const { isAuthenticated } = useAuth();
@@ -10,5 +11,9 @@ const AppContent: React.FC = () => {
 };
 
 export const App: React.FC = () => {
-  return <AppContent />;
+  return (
+    <BackendGate>
+      <AppContent />
+    </BackendGate>
+  );
 };

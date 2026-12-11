@@ -1,7 +1,7 @@
 [package]
 name = "agentic-ai-research-assistant"
-version = "0.0.0"
-description = "Tauri shell foundation for the Agentic AI Research Assistant."
+version = "0.1.0"
+description = "Desktop shell for the Agentic AI Research Assistant."
 edition = "2021"
 
 [build-dependencies]

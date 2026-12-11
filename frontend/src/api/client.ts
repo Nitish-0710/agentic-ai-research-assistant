@@ -16,6 +16,9 @@ export interface ApiErrorResponse {
   message?: string;
 }
 
+/** Sent when the saved sign-in is no longer accepted by the backend. */
+export const SESSION_EXPIRED_EVENT = "auth:expired";
+
 export class ApiError extends Error {
   status: number;
   data?: ApiErrorResponse;
@@ -78,6 +81,15 @@ export async function apiFetch<T>(
 
       if (response.status === 401 && errorMessage.startsWith("HTTP Error 401")) {
         errorMessage = "Unauthorized access or session expired.";
+      }
+
+      // a wrong password on the sign-in pages is not an expired session
+      if (
+        response.status === 401 &&
+        headers.Authorization &&
+        !endpoint.includes("/auth/")
+      ) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
       }
 
       throw new ApiError(errorMessage, response.status, errorData);

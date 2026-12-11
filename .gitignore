@@ -43,6 +43,5 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# Built sidecar binaries & PyInstaller specs
+# Built sidecar binaries
 src-tauri/binaries/*.exe
-backend/*.spec
