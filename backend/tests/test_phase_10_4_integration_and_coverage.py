@@ -44,20 +44,6 @@ from app.services.workspace_service import WorkspaceService
 # ============================================================================
 
 @pytest.fixture
-def db_session():
-    """Real database session wrapped in a transaction rollback."""
-    connection = db_engine.connect()
-    transaction = connection.begin()
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
-    try:
-        yield session
-    finally:
-        session.close()
-        transaction.rollback()
-        connection.close()
-
-
-@pytest.fixture
 def multi_user_api_clients(db_session: Session):
     """Provide API clients for User A and User B to test workspace authorization & scoping."""
     app = create_app()

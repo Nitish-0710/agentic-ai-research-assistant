@@ -75,6 +75,7 @@ class DocumentDiscoveryService:
             ".pytest_cache",
             ".ruff_cache",
             ".mypy_cache",
+            "paper-exports",  # our own drafts must not become their own evidence
         }
     )
 

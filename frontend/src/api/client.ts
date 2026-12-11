@@ -1,6 +1,11 @@
 import { API_BASE_URL } from "./config";
 
-type FetchOptions = Parameters<typeof fetch>[1];
+type FetchOptions = Parameters<typeof fetch>[1] & {
+  /** Abort the request after this long. Defaults to 15 seconds. */
+  timeoutMs?: number;
+};
+
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 export interface ApiErrorResponse {
   detail?: string | Array<{ msg: string }>;
@@ -31,22 +36,21 @@ export async function apiFetch<T>(
   options: FetchOptions = {}
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...init } = options;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    ...(options?.headers as Record<string, string> | undefined),
+    ...(init.headers as Record<string, string> | undefined),
   };
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  try {
     const response = await fetch(url, {
-      ...options,
+      ...init,
       headers,
       signal: controller.signal,
     });
-
-    clearTimeout(timeoutId);
 
     if (!response.ok) {
       let errorData: ApiErrorResponse | undefined;
@@ -104,5 +108,7 @@ export async function apiFetch<T>(
       throw new ApiError(err.message, 0);
     }
     throw new ApiError("An unexpected error occurred during request.", 0);
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

@@ -2,7 +2,6 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from app.database.session import engine
 from app.models.user import UserModel
 from app.platform.workspace.domain import WorkspaceStatus
 from app.platform.workspace.file_access import ControlledFileAccess
@@ -14,20 +13,6 @@ from app.platform.workspace.validation import (
 from app.platform.workspace.workspace_service import WorkspaceService
 from app.repositories.workspace_repository import WorkspaceRepository
 from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def db_session() -> Generator[Session, None, None]:
-    """Real PostgreSQL session with transactional rollback."""
-    connection = engine.connect()
-    transaction = connection.begin()
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
-    try:
-        yield session
-    finally:
-        session.close()
-        transaction.rollback()
-        connection.close()
 
 
 @pytest.fixture

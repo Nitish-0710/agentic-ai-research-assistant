@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from typing import Any
 from sqlalchemy import select
@@ -28,6 +30,23 @@ def to_uuid(val: str | UUID | None) -> UUID:
         return UUID(str(val))
     except (ValueError, AttributeError, TypeError) as e:
         raise ValueError(f"Invalid UUID string format: '{val}'") from e
+
+
+_checkpoint_clock_lock = threading.Lock()
+_last_checkpoint_at = datetime.min.replace(tzinfo=UTC)
+
+
+def _next_checkpoint_time() -> datetime:
+    """Strictly increasing timestamps, so "latest checkpoint" is never a tie.
+
+    The database default has one-second resolution on SQLite.
+    """
+    global _last_checkpoint_at
+    with _checkpoint_clock_lock:
+        _last_checkpoint_at = max(
+            datetime.now(UTC), _last_checkpoint_at + timedelta(microseconds=1)
+        )
+        return _last_checkpoint_at
 
 
 class WorkflowRepository:
@@ -392,6 +411,7 @@ class WorkflowRepository:
                 iteration=iteration,
                 state_snapshot=snapshot_json,
                 status=str(status),
+                created_at=_next_checkpoint_time(),
             )
             self.session.add(cp_model)
         else:

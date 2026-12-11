@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from app.ai.evidence.secrets import is_secret_file
 from app.ai.tools.base import BaseTool
 from app.ai.tools.contracts import ToolRequest, ToolResponse
 from app.platform.knowledge.discovery import DocumentDiscoveryService
@@ -139,6 +140,12 @@ class WorkspaceReadFileTool(BaseTool):
 
         try:
             target = _resolve_safe_path(workspace_root, rel_path)
+            if is_secret_file(target):
+                return ToolResponse(
+                    tool_name=self.name,
+                    success=False,
+                    error=f"File '{rel_path}' may hold credentials and is not readable by agents.",
+                )
             if not target.is_file():
                 return ToolResponse(
                     tool_name=self.name,
@@ -197,7 +204,7 @@ class WorkspaceSearchCodeTool(BaseTool):
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d not in ignored_dirs]
             for fname in filenames:
-                if fname in ignored_files:
+                if fname in ignored_files or is_secret_file(fname):
                     continue
                 fpath = Path(dirpath) / fname
                 suffix = fpath.suffix.lower()

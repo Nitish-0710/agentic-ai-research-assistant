@@ -43,7 +43,8 @@ def test_is_supported_document() -> None:
     assert service.is_supported_document("README.MD") is True
 
     assert service.is_supported_document("data.csv") is False
-    assert service.is_supported_document("script.py") is False
+    assert service.is_supported_document("script.py") is True
+    assert service.is_supported_document("image.png") is False
     assert service.is_supported_document("no_extension") is False
 
 

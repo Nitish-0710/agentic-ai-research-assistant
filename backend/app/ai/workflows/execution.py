@@ -8,6 +8,12 @@ from langgraph.errors import GraphRecursionError
 
 from app.ai.workflows.checkpoints import WorkflowCheckpointer
 from app.ai.workflows.graph import create_workflow_graph
+from app.core.run_context import (
+    UsageMeter,
+    WorkflowCancelled,
+    cancel_check,
+    usage_meter,
+)
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 
 
@@ -62,6 +68,26 @@ class WorkflowExecutionEngine:
 
         the maximum iteration / budget / control limit is reached per TDD §31.4 and §35.4.
         """
+        meter = UsageMeter()
+        meter_token = usage_meter.set(meter)
+        cancel_token = cancel_check.set(should_cancel)
+        try:
+            return self._run(
+                state, meter, graph, should_pause, should_cancel, on_event
+            )
+        finally:
+            usage_meter.reset(meter_token)
+            cancel_check.reset(cancel_token)
+
+    def _run(
+        self,
+        state: WorkflowState,
+        meter: UsageMeter,
+        graph: Any,
+        should_pause: Callable[[], bool] | None,
+        should_cancel: Callable[[], bool] | None,
+        on_event: Callable[[str, dict[str, Any]], None] | None,
+    ) -> WorkflowState:
         active_graph = graph or create_workflow_graph()
         workflow_id = state.get("workflow_id", "default_workflow")
         start_time = time.monotonic()
@@ -79,6 +105,7 @@ class WorkflowExecutionEngine:
 
         current_state = dict(state)
         iteration = current_state.get("iteration", 0)
+        tokens_before_run = int(current_state.get("total_tokens_used", 0))
         _emit("workflow_started", {"workflow_id": workflow_id, "iteration": iteration})
 
         while iteration < self.max_iterations:
@@ -134,6 +161,10 @@ class WorkflowExecutionEngine:
                 ):
                     if isinstance(step_state, dict):
                         current_state.update(step_state)
+                        current_state["total_tokens_used"] = max(
+                            int(current_state.get("total_tokens_used", 0)),
+                            tokens_before_run + meter.total_tokens,
+                        )
                         new_results_count = len(current_state.get("agent_results", []))
                         if new_results_count > prev_results_count:
                             prev_results_count = new_results_count
@@ -157,6 +188,13 @@ class WorkflowExecutionEngine:
                                 should_pause is not None and should_pause()
                             ):
                                 break
+            except WorkflowCancelled:
+                current_state["status"] = WorkflowStatus.CANCELLED
+                current_state["current_task"] = None
+                if self.checkpointer:
+                    self.checkpointer.save_checkpoint(workflow_id, current_state)  # type: ignore
+                _emit("workflow_cancelled", {"workflow_id": workflow_id, "iteration": iteration})
+                break
             except GraphRecursionError:
                 current_state["status"] = WorkflowStatus.RUNNING
                 current_state["iteration"] = self.max_iterations

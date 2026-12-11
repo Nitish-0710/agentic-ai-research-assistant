@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import copy
-import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from app.ai.workflows.hydration import hydrate_state
 from app.ai.workflows.state import WorkflowState
 
 
@@ -122,4 +122,4 @@ class WorkflowCheckpointer:
         checkpoint = self.get_checkpoint(workflow_id, iteration)
         if checkpoint is None:
             return None
-        return WorkflowState(**copy.deepcopy(checkpoint.state_snapshot))
+        return hydrate_state(checkpoint.state_snapshot)

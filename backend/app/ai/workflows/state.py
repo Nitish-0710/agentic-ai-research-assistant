@@ -41,6 +41,8 @@ class WorkflowState(TypedDict, total=False):
     awaiting_approval_reason: str | None
     pending_approval: dict[str, Any] | None
     user_feedback: str | None
+    # a proposed change to the draft, waiting to be accepted or discarded
+    pending_revision: dict[str, Any] | None
 
 
 def create_initial_workflow_state(
@@ -69,4 +71,5 @@ def create_initial_workflow_state(
         awaiting_approval_reason=None,
         pending_approval=None,
         user_feedback=None,
+        pending_revision=None,
     )

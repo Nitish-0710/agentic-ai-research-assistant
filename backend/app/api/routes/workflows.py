@@ -12,10 +12,13 @@ from app.schemas.workflow import (
     CheckpointRead,
     WorkflowCreateRequest,
     WorkflowExecuteRequest,
+    WorkflowExportResponse,
     WorkflowListResponse,
     WorkflowRead,
     WorkflowRestoreRequest,
     WorkflowResumeRequest,
+    WorkflowReviseRequest,
+    WorkflowRevisionDecision,
     WorkflowSummary,
     serialize_workflow_state,
 )
@@ -111,6 +114,41 @@ def cancel_workflow(
     """Cancel an active or paused workflow."""
     state = service.cancel_workflow(current_user=current_user, workflow_id=workflow_id)
     return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
+@router.post("/{workflow_id}/revise", response_model=WorkflowRead)
+def revise_workflow(
+    workflow_id: UUID,
+    payload: WorkflowReviseRequest,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowRead:
+    """Propose a change to the draft from a follow-up message."""
+    state = service.revise_workflow(current_user, workflow_id, payload.instruction)
+    return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
+@router.post("/{workflow_id}/revision", response_model=WorkflowRead)
+def resolve_revision(
+    workflow_id: UUID,
+    payload: WorkflowRevisionDecision,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowRead:
+    """Accept or discard the proposed change."""
+    state = service.resolve_revision(current_user, workflow_id, payload.accept)
+    return WorkflowRead.model_validate(serialize_workflow_state(state))
+
+
+@router.post("/{workflow_id}/export", response_model=WorkflowExportResponse)
+def export_workflow(
+    workflow_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowExportResponse:
+    """Save the latest draft as .tex, .bib and .docx in the workspace."""
+    files = service.export_workflow(current_user=current_user, workflow_id=workflow_id)
+    return WorkflowExportResponse(files=files)
 
 
 @router.get("/{workflow_id}/events")

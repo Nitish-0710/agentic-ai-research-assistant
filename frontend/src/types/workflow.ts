@@ -60,6 +60,7 @@ export interface WorkflowStateRead {
   evaluations: EvaluationRecord[];
   context?: Record<string, unknown> | null;
   awaiting_approval_reason?: string | null;
+  pending_revision?: PendingRevision | null;
   pending_approval?: {
     type?: string;
     command?: string;
@@ -93,4 +94,11 @@ export interface WorkflowSummaryItem {
 
 export interface WorkflowListResponse {
   items: WorkflowSummaryItem[];
+}
+
+/** A change to the draft that waits for the user to accept or discard it. */
+export interface PendingRevision {
+  instruction: string;
+  before: string;
+  after: string;
 }

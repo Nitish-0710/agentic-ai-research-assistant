@@ -5,7 +5,15 @@ from sqlalchemy.orm import Session
 
 from app.models.workspace import WorkspaceModel
 from app.platform.workspace.domain import Workspace
+from app.repositories.workflow_repository import to_uuid
 from app.schemas.workspace import WorkspaceCreate
+
+
+def _as_uuid(value: UUID | str) -> UUID | None:
+    try:
+        return to_uuid(value)
+    except ValueError:
+        return None
 
 
 class WorkspaceRepository:
@@ -43,7 +51,7 @@ class WorkspaceRepository:
 
     def get_by_id(self, workspace_id: UUID) -> Workspace | None:
         """Retrieve a workspace by its unique identifier."""
-        stmt = select(WorkspaceModel).where(WorkspaceModel.id == workspace_id)
+        stmt = select(WorkspaceModel).where(WorkspaceModel.id == _as_uuid(workspace_id))
         model = self.session.execute(stmt).scalar_one_or_none()
         return model.to_domain() if model is not None else None
 
@@ -85,7 +93,7 @@ class WorkspaceRepository:
 
         Note: root_path is immutable per the authoritative architecture.
         """
-        stmt = select(WorkspaceModel).where(WorkspaceModel.id == workspace_id)
+        stmt = select(WorkspaceModel).where(WorkspaceModel.id == _as_uuid(workspace_id))
         model = self.session.execute(stmt).scalar_one_or_none()
         if model is None:
             return None
@@ -106,7 +114,7 @@ class WorkspaceRepository:
 
     def delete(self, workspace_id: UUID) -> bool:
         """Delete a workspace registration by its identifier."""
-        stmt = select(WorkspaceModel).where(WorkspaceModel.id == workspace_id)
+        stmt = select(WorkspaceModel).where(WorkspaceModel.id == _as_uuid(workspace_id))
         model = self.session.execute(stmt).scalar_one_or_none()
         if model is None:
             return False

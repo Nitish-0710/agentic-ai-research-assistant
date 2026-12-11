@@ -70,6 +70,58 @@ export async function executeWorkflowApi(
   });
 }
 
+/**
+ * Save the draft as .tex, .bib and .docx in the workspace (POST /api/v1/workflows/{id}/export).
+ */
+export async function exportWorkflowApi(
+  token: string,
+  workflowId: string
+): Promise<{ files: string[] }> {
+  return apiFetch<{ files: string[] }>(`/api/v1/workflows/${workflowId}/export`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    timeoutMs: 60_000,
+  });
+}
+
+/**
+ * Ask for a change to the draft; it is only proposed (POST /api/v1/workflows/{id}/revise).
+ */
+export async function reviseWorkflowApi(
+  token: string,
+  workflowId: string,
+  instruction: string
+): Promise<WorkflowStateRead> {
+  return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/revise`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ instruction }),
+    // a local model can take minutes to rewrite
+    timeoutMs: 5 * 60_000,
+  });
+}
+
+/**
+ * Accept or discard the proposed change (POST /api/v1/workflows/{id}/revision).
+ */
+export async function resolveRevisionApi(
+  token: string,
+  workflowId: string,
+  accept: boolean
+): Promise<WorkflowStateRead> {
+  return apiFetch<WorkflowStateRead>(`/api/v1/workflows/${workflowId}/revision`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ accept }),
+  });
+}
+
 export async function pauseWorkflowApi(
   token: string,
   workflowId: string

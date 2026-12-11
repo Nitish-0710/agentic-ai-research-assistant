@@ -10,7 +10,6 @@ from app.ai.agents.contracts import (
     AgentResponse,
     ExecutionStatus,
 )
-from app.ai.llm.service import get_llm_service
 
 if TYPE_CHECKING:
     from app.ai.llm.service import LLMService
@@ -379,18 +378,13 @@ class CitationAgent(BaseAgent):
 
         sources = self._extract_sources(request)
 
-        # If no sources found but objective is provided, treat objective as target topic/source
-        if not sources:
-            objective_str = str(request.objective or "").strip()
-            if not objective_str and not request.input:
-                return AgentResponse(
-                    execution_id=request.execution_id,
-                    agent_id=self.agent_id,
-                    status=ExecutionStatus.FAILED,
-                    error="CitationAgent requires paper metadata, sources, or document context to format citations.",
-                )
-            if objective_str:
-                sources.append({"title": objective_str})
+        if not sources and not str(request.objective or "").strip() and not request.input:
+            return AgentResponse(
+                execution_id=request.execution_id,
+                agent_id=self.agent_id,
+                status=ExecutionStatus.FAILED,
+                error="CitationAgent requires paper metadata, sources, or document context to format citations.",
+            )
 
         # Step 1 & 2: Identify sources and validate available metadata
         validations: list[dict[str, Any]] = [
@@ -409,59 +403,12 @@ class CitationAgent(BaseAgent):
         in_text_citations = [f["in_text"] for f in formatted_refs]
         reference_entries = [f["reference"] for f in formatted_refs]
 
-        # Step 5 & 6: Prompt LLM for enhanced formatting while enforcing no fabrication
-        context_doc = (
-            request.input.get("document_context")
-            or request.input.get("context_text")
-            or ""
-        )
-        sources_summary = "\n".join(
-            f"Source {i+1}: {src}" for i, src in enumerate(sources)
-        )
-        validation_summary = "\n".join(
-            f"Source {i+1} ({val['title']}): Missing: {val['missing_fields']} | Deficiencies: {val['deficiencies']}"
-            for i, val in enumerate(validations)
-        )
-
-        prompt = (
-            f"Requested Citation Style: {style}\n\n"
-            f"Input Sources:\n{sources_summary}\n\n"
-            f"Metadata Validation:\n{validation_summary}\n\n"
-        )
-        if context_doc:
-            prompt += f"Document Context:\n{context_doc}\n\n"
-
-        prompt += (
-            "Tasks:\n"
-            "1. Format each source into the requested citation style.\n"
-            "2. Provide in-text citations and reference list entries.\n"
-            "3. Report any incomplete or missing metadata deficiencies.\n"
-            "CRITICAL RULE: NEVER fabricate or invent missing authors, publication dates, DOIs, or titles."
-        )
-
-        llm = self.llm_service or get_llm_service()
-        try:
-            llm_text = await llm.generate_text(
-                prompt=prompt,
-                system_prompt=(
-                    "You are an academic citation and publishing specialist. "
-                    "Format reference lists accurately per style guidelines and strictly "
-                    "never fabricate missing bibliographic metadata."
-                ),
-            )
-        except Exception as exc:
-            logger.exception("CitationAgent LLM call failed", exc_info=exc)
-            return AgentResponse(
-                execution_id=request.execution_id,
-                agent_id=self.agent_id,
-                status=ExecutionStatus.FAILED,
-                error=f"LLM citation generation failed: {exc}",
-            )
-
         evidence = list(request.context.documents) if request.context else []
         response_sources = list(request.context.sources) if request.context else sources
 
         warnings: list[str] = []
+        if not sources:
+            warnings.append("No sources were found, so no references were produced.")
         if deficiencies:
             warnings.append(
                 f"Identified {len(deficiencies)} metadata deficiency item(s) across {len(sources)} source(s)."
@@ -482,7 +429,7 @@ class CitationAgent(BaseAgent):
                     "deficiencies": deficiencies,
                     "all_complete": all(v["is_complete"] for v in validations),
                 },
-                "formatted_text": llm_text,
+                "formatted_text": "\n".join(reference_entries),
             },
             evidence=evidence,
             sources=response_sources,

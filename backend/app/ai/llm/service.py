@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 
 from app.ai.llm.contracts import LLMMessage, LLMRequest, LLMResponse
 from app.ai.llm.exceptions import LLMConfigurationError, LLMProviderError
+from app.core.run_context import record_tokens
 from app.core.config import get_settings
 
 
@@ -100,6 +101,8 @@ class LangChainLLMService(LLMService):
             if isinstance(token_usage, dict):
                 usage = token_usage
 
+        record_tokens(int(usage.get("total_tokens") or 0))
+
         return LLMResponse(
             content=str(content),
             raw_output=result,
@@ -187,9 +190,9 @@ class OllamaLLMService(LLMService):
                 request.temperature if request.temperature is not None else self.temperature
             ),
             "num_ctx": self.num_ctx,
+            # without a limit a small model can repeat itself for many minutes
+            "num_predict": request.max_tokens or 2048,
         }
-        if request.max_tokens is not None:
-            options["num_predict"] = request.max_tokens
         if request.stop_sequences:
             options["stop"] = request.stop_sequences
 
@@ -197,6 +200,9 @@ class OllamaLLMService(LLMService):
             "model": self.model_name,
             "messages": messages,
             "stream": False,
+            # reasoning models otherwise spend minutes, and the context window,
+            # thinking before they answer
+            "think": False,
             "options": options,
         }
 
@@ -213,6 +219,7 @@ class OllamaLLMService(LLMService):
                 content = str((data.get("message") or {}).get("content") or "")
                 prompt_tokens = int(data.get("prompt_eval_count") or 0)
                 completion_tokens = int(data.get("eval_count") or 0)
+                record_tokens(prompt_tokens + completion_tokens)
                 return LLMResponse(
                     content=content,
                     model_name=self.model_name,

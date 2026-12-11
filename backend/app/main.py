@@ -12,7 +12,8 @@ from app.api.routes.workspaces import router as workspaces_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.database.session import init_embedded_db
+from app.database.session import SessionLocal, init_embedded_db
+from app.services.workflow_service import recover_interrupted_workflows
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     logger.info("Starting %s in %s environment", settings.app_name, settings.app_env)
     init_embedded_db()
+    try:
+        with SessionLocal() as session:
+            recover_interrupted_workflows(session)
+    except Exception:
+        logger.warning("Could not check for interrupted workflows", exc_info=True)
     yield
     logger.info("Stopping %s", settings.app_name)
 

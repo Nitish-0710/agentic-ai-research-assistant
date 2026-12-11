@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../auth/useAuth";
 import { useWorkspace } from "./useWorkspace";
 import {
@@ -18,9 +18,19 @@ import {
   pauseWorkflowApi,
   restoreCheckpointApi,
   resumeWorkflowApi,
+  reviseWorkflowApi,
+  resolveRevisionApi,
   subscribeWorkflowEvents,
 } from "../api/workflows";
 import { WorkflowContext } from "./WorkflowContext";
+
+const IN_FLIGHT_STATUSES = new Set([
+  "RUNNING",
+  "PLANNING",
+  "EVALUATING",
+  "REPLANNING",
+]);
+const RECONNECT_DELAY_MS = 2000;
 
 interface WorkflowProviderProps {
   children: React.ReactNode;
@@ -42,6 +52,54 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
   >([]);
   const [approvedItems, setApprovedItems] = useState<Record<string, boolean>>({});
 
+  // One event subscription per run, shared by everyone waiting on it
+  const runWatchers = useRef(new Map<string, Promise<WorkflowStateRead>>());
+
+  // Follow a background run until it stops, reconnecting if the stream drops
+  const watchRun = useCallback(
+    (targetId: string): Promise<WorkflowStateRead> => {
+      if (!token) {
+        return Promise.reject(new Error("Unauthenticated"));
+      }
+      const existing = runWatchers.current.get(targetId);
+      if (existing) return existing;
+
+      // The user may have opened another chat while this one is running
+      const apply = (latest: WorkflowStateRead) =>
+        setActiveWorkflow((current) =>
+          current?.workflow_id === targetId ? latest : current
+        );
+
+      const watch = async (): Promise<WorkflowStateRead> => {
+        for (;;) {
+          try {
+            await subscribeWorkflowEvents(token, targetId, (ev) => {
+              if (ev.event === "iteration_completed") {
+                void getWorkflowApi(token, targetId)
+                  .then(apply)
+                  .catch(() => {});
+              }
+            });
+          } catch {
+            // Check the stored state below, then reconnect
+          }
+
+          const latest = await getWorkflowApi(token, targetId);
+          apply(latest);
+          if (!IN_FLIGHT_STATUSES.has(latest.status)) return latest;
+          await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS));
+        }
+      };
+
+      const promise = watch().finally(() => {
+        runWatchers.current.delete(targetId);
+      });
+      runWatchers.current.set(targetId, promise);
+      return promise;
+    },
+    [token]
+  );
+
   // Helper to get workspace workflow storage key
   const getWfKey = useCallback((workspaceId: string) => {
     return `agentic_ai_active_wf_${workspaceId}`;
@@ -57,6 +115,14 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
       try {
         const wfState = await getWorkflowApi(token, workflowId);
         setActiveWorkflow(wfState);
+
+        // Reattach to a run that is still going (e.g. after a reload)
+        if (IN_FLIGHT_STATUSES.has(wfState.status)) {
+          setIsExecuting(true);
+          void watchRun(workflowId)
+            .catch(() => {})
+            .finally(() => setIsExecuting(false));
+        }
 
         // Fetch checkpoints
         try {
@@ -75,7 +141,7 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
         setIsLoadingWorkflow(false);
       }
     },
-    [token]
+    [token, watchRun]
   );
 
   // When selected workspace changes, restore saved workflow if present
@@ -186,31 +252,7 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
       if (!token) {
         throw new Error("Unauthenticated");
       }
-      const controller = new AbortController();
-      try {
-        await subscribeWorkflowEvents(
-          token,
-          targetId,
-          (ev) => {
-            if (
-              ev.event === "iteration_completed" ||
-              ev.event === "workflow_finished"
-            ) {
-              void getWorkflowApi(token, targetId)
-                .then((latest) => setActiveWorkflow(latest))
-                .catch(() => {});
-            }
-          },
-          controller.signal
-        );
-      } catch {
-        // Fallback to direct fetch if SSE stream closes early
-      } finally {
-        controller.abort();
-      }
-
-      const finalState = await getWorkflowApi(token, targetId);
-      setActiveWorkflow(finalState);
+      const finalState = await watchRun(targetId);
       try {
         const cpRes = await listCheckpointsApi(token, targetId);
         setCheckpoints(cpRes.items || []);
@@ -219,7 +261,7 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
       }
       return finalState;
     },
-    [token]
+    [token, watchRun]
   );
 
   const executeWorkflow = useCallback(
@@ -310,6 +352,45 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
       }
     },
     [token, activeWorkflow, streamAndSync]
+  );
+
+  // Both resolve to the chat they started in, even if another is opened meanwhile
+  const applyToSameChat = useCallback((state: WorkflowStateRead) => {
+    setActiveWorkflow((current) =>
+      current?.workflow_id === state.workflow_id ? state : current
+    );
+  }, []);
+
+  const reviseDraft = useCallback(
+    async (instruction: string): Promise<boolean> => {
+      if (!token || !activeWorkflow) return false;
+      setWorkflowError(null);
+      try {
+        applyToSameChat(
+          await reviseWorkflowApi(token, activeWorkflow.workflow_id, instruction)
+        );
+        return true;
+      } catch (err: unknown) {
+        if (err instanceof Error) setWorkflowError(err.message);
+        return false;
+      }
+    },
+    [token, activeWorkflow, applyToSameChat]
+  );
+
+  const resolveRevision = useCallback(
+    async (accept: boolean): Promise<void> => {
+      if (!token || !activeWorkflow) return;
+      setWorkflowError(null);
+      try {
+        applyToSameChat(
+          await resolveRevisionApi(token, activeWorkflow.workflow_id, accept)
+        );
+      } catch (err: unknown) {
+        if (err instanceof Error) setWorkflowError(err.message);
+      }
+    },
+    [token, activeWorkflow, applyToSameChat]
   );
 
   const fetchCheckpoints = useCallback(async (): Promise<void> => {
@@ -510,6 +591,8 @@ export const WorkflowProvider: React.FC<WorkflowProviderProps> = ({ children }) 
         pauseWorkflow,
         resumeWorkflow,
         cancelWorkflow,
+        reviseDraft,
+        resolveRevision,
         fetchCheckpoints,
         restoreCheckpoint,
         updateWritingSection,

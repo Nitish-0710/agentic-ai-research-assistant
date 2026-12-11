@@ -157,8 +157,20 @@ def update_workflow_research_context(
         context_package.sources.extend(
             [s for s in existing_context.sources if s not in context_package.sources]
         )
-        context_package.memories.extend(existing_context.memories)
-        context_package.conversation.extend(existing_context.conversation)
+        context_package.memories.extend(
+            [m for m in existing_context.memories if m not in context_package.memories]
+        )
+        context_package.conversation.extend(
+            [
+                c
+                for c in existing_context.conversation
+                if c not in context_package.conversation
+            ]
+        )
+        context_package.metadata = {
+            **existing_context.metadata,
+            **context_package.metadata,
+        }
 
     new_state = dict(state)
     new_state["context"] = context_package

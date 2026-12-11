@@ -7,8 +7,10 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from app.ai.agents.contracts import AgentRequest
+from app.ai.evidence.ledger import build_ledger
 from app.ai.orchestrator.registry import AgentRegistry
 from app.ai.orchestrator.validator import OutputValidator
+from app.core.run_context import run_cancellable
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 from app.platform.context_manager.contracts import ContextPackage, ContextRequest
 
@@ -27,10 +29,10 @@ def _run_coroutine(coro: Any) -> Any:
 
     if loop is not None and loop.is_running():
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(asyncio.run, coro)
+            future = executor.submit(asyncio.run, run_cancellable(coro))
             return future.result()
     else:
-        return asyncio.run(coro)
+        return asyncio.run(run_cancellable(coro))
 
 
 class AgentDispatcher:
@@ -142,6 +144,10 @@ class AgentDispatcher:
             except Exception:
                 pass
 
+        context_payload.metadata["evidence"] = build_ledger(
+            state.get("agent_results", []), context_payload.documents
+        )
+
         request = AgentRequest(
             workflow_id=workflow_id,
             task_id=task_id,
@@ -173,11 +179,13 @@ class AgentDispatcher:
                 else:
                     response = exec_res
 
-                self.validator.validate(
+                validation = self.validator.validate(
                     response,
                     expected_agent_id=agent_id,
                     expected_execution_id=execution_id,
                 )
+                if not validation.is_valid:
+                    raise ValueError("; ".join(validation.errors))
                 is_successful = True
                 break
             except Exception as exc:
@@ -215,7 +223,10 @@ class AgentDispatcher:
 
         completed_tasks = list(state.get("completed_tasks", []))
         task_record = dict(current_task)
-        task_record["status"] = "COMPLETED" if is_successful else "FAILED"
+        reported_failure = str(getattr(response, "status", "")).endswith("FAILED")
+        task_record["status"] = (
+            "COMPLETED" if is_successful and not reported_failure else "FAILED"
+        )
         completed_tasks.append(task_record)
 
         result_state: dict[str, Any] = {

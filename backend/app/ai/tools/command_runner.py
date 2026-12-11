@@ -1,12 +1,87 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import signal
 import subprocess
+import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from app.ai.tools.base import BaseTool
 from app.ai.tools.contracts import ToolRequest, ToolResponse
+
+STDOUT_LIMIT = 8000
+STDERR_LIMIT = 4000
+
+
+def _tail(stream: IO[bytes], limit: int) -> str:
+    stream.seek(0)
+    text = stream.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+    if len(text) <= limit:
+        return text
+    return f"[earlier output truncated]\n{text[-limit:]}"
+
+
+def _kill_tree(process: subprocess.Popen[bytes]) -> None:
+    """Stop the shell and everything it started."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            capture_output=True,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.kill()
+    process.wait()
+
+
+def _run_command(
+    command: str,
+    cwd: Path,
+    timeout_seconds: float,
+    should_cancel: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    # Output goes to files, so a chatty or orphaned child can never block a pipe.
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        process = subprocess.Popen(
+            command,
+            cwd=str(cwd),
+            shell=True,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=stderr,
+            start_new_session=os.name != "nt",
+        )
+        deadline = time.monotonic() + timeout_seconds
+        stopped_because = ""
+        while process.poll() is None:
+            if should_cancel is not None and should_cancel():
+                stopped_because = "Command cancelled by the user."
+            elif time.monotonic() > deadline:
+                stopped_because = f"Command timed out after {timeout_seconds}s."
+            if stopped_because:
+                _kill_tree(process)
+                break
+            time.sleep(0.1)
+
+        errors = _tail(stderr, STDERR_LIMIT)
+        if stopped_because:
+            errors = f"{errors}\n{stopped_because}"
+        return {
+            "command": command,
+            "cwd": str(cwd),
+            "exit_code": -1 if stopped_because else process.returncode,
+            "stdout": _tail(stdout, STDOUT_LIMIT),
+            "stderr": errors,
+            "timed_out": stopped_because.startswith("Command timed out"),
+        }
 
 
 class WorkspaceCommandTool(BaseTool):
@@ -25,7 +100,9 @@ class WorkspaceCommandTool(BaseTool):
                 error="Owner approval is required before executing workspace commands.",
             )
 
-        workspace_root = request.input.get("workspace_root") or request.metadata.get("workspace_root")
+        workspace_root = request.input.get("workspace_root") or request.metadata.get(
+            "workspace_root"
+        )
         command = str(request.input.get("command", "")).strip()
         if not workspace_root or not command:
             return ToolResponse(
@@ -42,44 +119,22 @@ class WorkspaceCommandTool(BaseTool):
                 error=f"Workspace directory '{cwd}' does not exist.",
             )
 
-        timeout_seconds = min(180.0, max(5.0, float(request.input.get("timeout_seconds", 60.0))))
-
-        def _run_sync() -> dict[str, Any]:
-            try:
-                completed = subprocess.run(
-                    command,
-                    cwd=str(cwd),
-                    shell=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_seconds,
-                    encoding="utf-8",
-                    errors="replace",
-                )
-                return {
-                    "command": command,
-                    "cwd": str(cwd),
-                    "exit_code": completed.returncode,
-                    "stdout": completed.stdout[-8000:],
-                    "stderr": completed.stderr[-4000:],
-                    "timed_out": False,
-                }
-            except subprocess.TimeoutExpired as exc:
-                stdout = (exc.stdout or "")[-4000:] if isinstance(exc.stdout, str) else ""
-                stderr = (exc.stderr or "")[-2000:] if isinstance(exc.stderr, str) else ""
-                return {
-                    "command": command,
-                    "cwd": str(cwd),
-                    "exit_code": -1,
-                    "stdout": stdout,
-                    "stderr": stderr + f"\nCommand timed out after {timeout_seconds}s.",
-                    "timed_out": True,
-                }
-
-        result = await asyncio.to_thread(_run_sync)
+        timeout_seconds = min(
+            180.0, max(5.0, float(request.input.get("timeout_seconds", 60.0)))
+        )
+        result = await asyncio.to_thread(
+            _run_command,
+            command,
+            cwd,
+            timeout_seconds,
+            request.metadata.get("should_cancel"),
+        )
+        succeeded = result["exit_code"] == 0
         return ToolResponse(
             tool_name=self.name,
-            success=not result["timed_out"] and result["exit_code"] == 0,
+            success=succeeded,
             result=result,
-            error=None if result["exit_code"] == 0 else (result["stderr"] or f"Exit code {result['exit_code']}"),
+            error=None
+            if succeeded
+            else (result["stderr"].strip() or f"Exit code {result['exit_code']}"),
         )

@@ -26,6 +26,8 @@ export async function createWorkspaceApi(
 ): Promise<Workspace> {
   return apiFetch<Workspace>("/api/v1/workspaces", {
     method: "POST",
+    // The folder is indexed before the response is sent
+    timeoutMs: 10 * 60_000,
     headers: {
       Authorization: `Bearer ${token}`,
     },

@@ -4,26 +4,10 @@ from uuid import uuid4
 
 import pytest
 from app.api.dependencies.database import get_db
-from app.database.session import engine
 from app.main import create_app
 from fastapi import status
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def db_session() -> Generator[Session, None, None]:
-    """Provide a real PostgreSQL session wrapped in a transaction rollback."""
-    connection = engine.connect()
-    transaction = connection.begin()
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
-
-    try:
-        yield session
-    finally:
-        session.close()
-        transaction.rollback()
-        connection.close()
 
 
 @pytest.fixture
@@ -67,7 +51,7 @@ def test_create_workspace_success(api_client: TestClient, tmp_path: Path) -> Non
     data = response.json()
     assert data["name"] == "Federated Learning Research"
     assert data["root_path"] == str(tmp_path)
-    assert data["status"] == "INDEXING"
+    assert data["status"] == "READY"
     assert "id" in data
     assert "created_at" in data
     assert "updated_at" in data
@@ -143,7 +127,7 @@ def test_get_workspace_success(api_client: TestClient, tmp_path: Path) -> None:
     data = get_resp.json()
     assert data["id"] == workspace_id
     assert data["name"] == "Quantum Research"
-    assert data["status"] == "INDEXING"
+    assert data["status"] == "READY"
 
 
 def test_get_workspace_not_found(api_client: TestClient) -> None:

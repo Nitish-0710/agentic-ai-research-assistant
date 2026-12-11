@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from pathlib import Path
 from typing import Any
 
 from app.ai.agents.base_agent import BaseAgent
@@ -14,6 +16,21 @@ from app.ai.agents.contracts import (
 from app.ai.tools.contracts import ToolRequest
 
 logger = logging.getLogger(__name__)
+
+
+def _script_to_run(objective: str, workspace_root: str) -> dict[str, str] | None:
+    """The script the owner named and asked to run, so a model slip cannot skip it."""
+    if not re.search(r"\b(run|execute)\b", objective, re.IGNORECASE):
+        return None
+    root = Path(workspace_root).resolve()
+    for name in re.findall(r"[\w./-]+\.py\b", objective):
+        script = (root / name).resolve()
+        if script.is_file() and script.is_relative_to(root):
+            return {
+                "command": f"python {script.relative_to(root).as_posix()}",
+                "reason": "You asked for this script to be run.",
+            }
+    return None
 
 
 class CodebaseAnalysisAgent(BaseAgent):
@@ -116,6 +133,16 @@ class CodebaseAnalysisAgent(BaseAgent):
                         }
             except Exception as exc:
                 logger.warning("CodebaseAnalysisAgent planning failed: %s", exc)
+
+        # a script the owner named wins: models drop it or get its path wrong
+        proposed_cmd = _script_to_run(request.objective, workspace_root) or proposed_cmd
+        if proposed_cmd:
+            # the command already runs inside the folder, so "folder/x.py" would fail
+            proposed_cmd["command"] = re.sub(
+                rf"(?<=\s){re.escape(Path(workspace_root).name)}[\\/]",
+                "",
+                proposed_cmd["command"],
+            )
 
         if not files_to_read:
             # Extract candidate file paths dynamically from the workspace tree

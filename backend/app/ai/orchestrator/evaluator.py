@@ -6,6 +6,7 @@ import json
 import logging
 from typing import Any
 
+from app.core.run_context import run_cancellable
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 
 logger = logging.getLogger(__name__)
@@ -18,8 +19,8 @@ def _run_async(coro: Any) -> Any:
         loop = None
     if loop is not None and loop.is_running():
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(asyncio.run, coro).result()
-    return asyncio.run(coro)
+            return executor.submit(asyncio.run, run_cancellable(coro)).result()
+    return asyncio.run(run_cancellable(coro))
 
 
 class Evaluator:
@@ -240,8 +241,13 @@ class Evaluator:
         else:
             # All tasks in the current plan have been processed
             prior_evals = state.get("evaluations", [])
-            if len(prior_evals) >= 4 and successful_executions_count > 0:
-                # Cap replanning loops after multiple evaluation cycles when results exist
+            draft_written = any(
+                str(getattr(res, "agent_id", "")) == "writing_agent"
+                and str(getattr(res, "status", "")).endswith("COMPLETED")
+                for res in agent_results
+            ) and not success_criteria
+            if draft_written:
+                # The draft was checked in code; do not ask a small model to judge it.
                 goal_completed = True
                 requires_replanning = False
             else:
@@ -259,6 +265,7 @@ class Evaluator:
                 else:
                     goal_completed = False
                     requires_replanning = True
+            gave_up = len(prior_evals) >= 4 and not goal_completed
 
         eval_record = {
             "goal_completed": goal_completed,
@@ -285,6 +292,11 @@ class Evaluator:
 
         if goal_completed:
             status = WorkflowStatus.COMPLETED
+        elif not has_pending_tasks and gave_up:
+            eval_record["recommendations"] = [
+                "Stopped after repeated attempts without meeting the goal."
+            ]
+            status = WorkflowStatus.FAILED
         elif requires_replanning:
             status = WorkflowStatus.REPLANNING
         else:

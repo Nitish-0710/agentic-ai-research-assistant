@@ -66,6 +66,20 @@ def serialize_workflow_state(state: dict[str, Any]) -> dict[str, Any]:
     return _convert_value_to_json_safe(raw_dict)  # type: ignore
 
 
+class WorkflowReviseRequest(BaseModel):
+    instruction: str = Field(min_length=1, max_length=1000)
+
+
+class WorkflowRevisionDecision(BaseModel):
+    accept: bool
+
+
+class WorkflowExportResponse(BaseModel):
+    """Workspace-relative paths of the files an export created."""
+
+    files: list[str]
+
+
 class WorkflowRead(BaseModel):
     """Schema for workflow read response per Phase 11.3 §5."""
 
@@ -88,6 +102,7 @@ class WorkflowRead(BaseModel):
     awaiting_approval_reason: str | None = None
     pending_approval: dict[str, Any] | None = None
     user_feedback: str | None = None
+    pending_revision: dict[str, Any] | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

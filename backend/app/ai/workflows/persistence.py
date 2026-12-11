@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import json
 from typing import Any, Callable
-from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.ai.workflows.checkpoints import WorkflowCheckpoint
+from app.ai.workflows.hydration import hydrate_state
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 from app.database.session import SessionLocal
-from app.repositories.workflow_repository import WorkflowRepository, to_uuid
+from app.repositories.workflow_repository import WorkflowRepository
 
 
 class WorkflowPersistenceService:
@@ -248,4 +248,4 @@ class WorkflowPersistenceService:
         cp = self.get_checkpoint(workflow_id, iteration)
         if cp is None:
             return None
-        return WorkflowState(**cp.state_snapshot)  # type: ignore
+        return hydrate_state(cp.state_snapshot)

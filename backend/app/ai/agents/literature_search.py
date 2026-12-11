@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING
 
 from app.ai.agents.base_agent import BaseAgent
@@ -18,6 +19,19 @@ if TYPE_CHECKING:
     from app.ai.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
+
+
+_INSTRUCTION = re.compile(
+    r"^.*?\b(?:paper|manuscript|survey|article|report|section|literature)\b"
+    r"(?:\s+for a paper)?\s*(?:about|on|for|regarding|related to|:)\s*",
+    re.IGNORECASE | re.DOTALL,
+)
+_MAX_QUERY_WORDS = 10
+
+
+def _strip_instruction(text: str) -> str:
+    """Drop the "write a paper about" part of a goal, which is not a topic."""
+    return _INSTRUCTION.sub("", text).strip() or text.strip()
 
 
 class LiteratureSearchAgent(BaseAgent):
@@ -38,6 +52,34 @@ class LiteratureSearchAgent(BaseAgent):
         )
         super().__init__(definition=def_to_use, llm_service=llm_service)
         self.tool_registry = tool_registry
+
+    async def _search_query(self, request: AgentRequest, goal: str) -> str:
+        """Academic indexes need a short topic, not the user's whole instruction."""
+        fallback = _strip_instruction(goal)
+        llm = self.llm_service
+        if llm is None or getattr(llm, "provider", "") in {"mock", "stub", "fake", "test"}:
+            return fallback
+
+        notes = ""
+        for item in request.context.metadata.get("evidence") or [] if request.context else []:
+            if item["id"].startswith("F"):
+                notes += item["text"][:400] + "\n"
+        try:
+            reply = await llm.generate_text(
+                prompt=(
+                    "Give one academic search query of 3 to 8 words naming the research "
+                    "topic. Use field terminology, not file names or instructions. "
+                    f"Reply with the query only.\n\nRequest: {goal}\n{notes[:1200]}"
+                ),
+                system_prompt="You write search queries for academic databases.",
+            )
+        except Exception as exc:
+            logger.warning("Could not write a search query: %s", exc)
+            return fallback
+
+        lines = [line.strip(" \"'`*.") for line in str(reply).splitlines() if line.strip()]
+        query = lines[-1] if lines else ""
+        return query if 0 < len(query.split()) <= _MAX_QUERY_WORDS else fallback
 
     async def execute(self, request: AgentRequest) -> AgentResponse:
         """Execute literature search task via controlled tool layer."""
@@ -61,6 +103,7 @@ class LiteratureSearchAgent(BaseAgent):
                 error="ToolRegistry is required for LiteratureSearchAgent tool execution.",
             )
 
+        query = await self._search_query(request, str(query).strip())
         limit = request.input.get("limit", 10)
         tool_req = ToolRequest(
             tool_name="academic_search",
@@ -103,6 +146,8 @@ class LiteratureSearchAgent(BaseAgent):
             {
                 "paper_id": p.get("paper_id"),
                 "title": p.get("title"),
+                "authors": p.get("authors"),
+                "doi": p.get("doi"),
                 "url": p.get("url"),
                 "venue": p.get("venue"),
                 "year": p.get("year"),

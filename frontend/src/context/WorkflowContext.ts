@@ -26,6 +26,8 @@ export interface WorkflowContextType {
   pauseWorkflow: () => Promise<void>;
   resumeWorkflow: (approved?: boolean, userInput?: string) => Promise<void>;
   cancelWorkflow: () => Promise<void>;
+  reviseDraft: (instruction: string) => Promise<boolean>;
+  resolveRevision: (accept: boolean) => Promise<void>;
   fetchCheckpoints: () => Promise<void>;
   restoreCheckpoint: (iteration?: number) => Promise<WorkflowStateRead>;
   updateWritingSection: (id: string, content: string) => void;

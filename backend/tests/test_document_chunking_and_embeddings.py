@@ -173,7 +173,7 @@ def test_embedding_engine_interface() -> None:
 
 def test_sentence_transformer_engine_mocked() -> None:
     mock_model = MagicMock()
-    mock_model.encode.side_effect = lambda texts, convert_to_numpy=True: (
+    mock_model.encode.side_effect = lambda texts, convert_to_numpy=True, **_: (
         np.array([0.5, 0.6, 0.7], dtype=np.float32)
         if isinstance(texts, str)
         else np.array([[0.5, 0.6, 0.7], [0.8, 0.9, 1.0]], dtype=np.float32)

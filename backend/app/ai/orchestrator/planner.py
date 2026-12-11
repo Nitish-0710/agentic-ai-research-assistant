@@ -4,8 +4,10 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import re
 from typing import Any
 
+from app.core.run_context import run_cancellable
 from app.ai.workflows.state import WorkflowState, WorkflowStatus
 
 logger = logging.getLogger(__name__)
@@ -33,8 +35,53 @@ def _run_async(coro: Any) -> Any:
         loop = None
     if loop is not None and loop.is_running():
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(asyncio.run, coro).result()
-    return asyncio.run(coro)
+            return executor.submit(asyncio.run, run_cancellable(coro)).result()
+    return asyncio.run(run_cancellable(coro))
+
+
+_WRITING_GOAL = re.compile(
+    r"\b(write|draft|generate|prepare|compose)\b.*\b(paper|manuscript|survey|article|report|section)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_PROJECT_GOAL = re.compile(
+    r"\b(project|codebase|repository|repo|code|implementation|benchmarks?|"
+    r"(?:my|our|this) (?:app|system|software|model))\b",
+    re.IGNORECASE,
+)
+
+
+def paper_pipeline(goal: str, criteria: list[str]) -> list[dict[str, Any]]:
+    """The fixed steps for writing a paper: gather evidence, then write.
+
+    Small local models plan unreliably, so the order is not left to them.
+    """
+    if _PROJECT_GOAL.search(goal):
+        steps = [
+            ("codebase_analysis", f"Inspect the project and collect evidence for: {goal}"),
+            ("literature_search", f"Search academic literature related to: {goal}"),
+            ("academic_writing", f"Write from the recorded evidence: {goal}"),
+        ]
+    else:
+        steps = [
+            ("literature_search", f"Search academic literature for: {goal}"),
+            ("synthesis", f"Synthesize the findings for: {goal}"),
+            ("academic_writing", f"Write from the recorded evidence: {goal}"),
+        ]
+
+    return [
+        {
+            "id": f"task_{index}",
+            "task_id": f"task_{index}",
+            "task_ref": f"task_{index}",
+            "objective": objective,
+            "required_capabilities": [capability],
+            "dependencies": [f"task_{index - 1}"] if index > 1 else [],
+            "priority": index,
+            "status": "PENDING",
+            "input": {"query": goal, "goal": goal, "success_criteria": criteria},
+        }
+        for index, (capability, objective) in enumerate(steps, start=1)
+    ]
 
 
 class Planner:
@@ -111,6 +158,9 @@ class Planner:
         per TDD §22.1 and §22.3.
         """
         criteria = success_criteria or []
+        if _WRITING_GOAL.search(goal):
+            return paper_pipeline(goal, criteria)
+
         llm_tasks = self._decompose_with_llm(goal, criteria)
         if llm_tasks is not None:
             return llm_tasks

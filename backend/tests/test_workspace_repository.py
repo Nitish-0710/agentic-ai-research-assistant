@@ -3,27 +3,11 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from app.database.session import engine
 from app.models.user import UserModel
 from app.platform.workspace.domain import Workspace, WorkspaceStatus
 from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.workspace import WorkspaceCreate
 from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def db_session() -> Generator[Session, None, None]:
-    """Provide a real PostgreSQL session wrapped in a transaction rollback."""
-    connection = engine.connect()
-    transaction = connection.begin()
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
-
-    try:
-        yield session
-    finally:
-        session.close()
-        transaction.rollback()
-        connection.close()
 
 
 def test_create_workspace_from_schema(db_session: Session) -> None:

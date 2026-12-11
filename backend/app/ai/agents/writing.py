@@ -10,6 +10,9 @@ from app.ai.agents.contracts import (
     AgentResponse,
     ExecutionStatus,
 )
+from app.ai.evidence.ledger import build_ledger, render, select_for_prompt
+from app.ai.evidence.compose import check_warnings, compose_draft
+from app.ai.evidence.verify import Verification, verify
 from app.ai.llm.service import get_llm_service
 
 if TYPE_CHECKING:
@@ -61,6 +64,15 @@ class WritingAgent(BaseAgent):
 
         return ""
 
+    def _evidence(self, request: AgentRequest) -> list[dict[str, str]]:
+        context = request.context
+        if not context:
+            return []
+        ledger = context.metadata.get("evidence")
+        if ledger is None:
+            ledger = build_ledger(context.workflow_results, context.documents)
+        return select_for_prompt(ledger)
+
     def _extract_research_context_summary(self, request: AgentRequest) -> str:
         """Build a concise research context string from the attached ContextPackage."""
         parts: list[str] = []
@@ -88,32 +100,6 @@ class WritingAgent(BaseAgent):
                 parts.append(
                     f"--- Paper Analysis ({agent_id}) ---\n{result_data['analysis']}"
                 )
-            if "papers" in result_data:
-                titles = [
-                    p.get("title", "") if isinstance(p, dict) else str(p)
-                    for p in result_data["papers"][:5]
-                ]
-                if titles:
-                    parts.append(
-                        f"--- Related Papers ({agent_id}) ---\n"
-                        + "\n".join(f"• {t}" for t in titles if t)
-                    )
-
-        # Include document snippets
-        if context.documents:
-            snippets: list[str] = []
-            for doc in context.documents[:8]:
-                if isinstance(doc, dict):
-                    text = doc.get("content") or doc.get("snippet") or doc.get("text")
-                    if text:
-                        snippets.append(str(text))
-                else:
-                    snippets.append(str(doc))
-            if snippets:
-                parts.append(
-                    "--- Supporting Document Snippets ---\n" + "\n\n".join(snippets)
-                )
-
         # Include explicit context_text from input if provided
         context_text = (
             request.input.get("research_summary")
@@ -125,6 +111,54 @@ class WritingAgent(BaseAgent):
 
         return "\n\n".join(parts)
 
+
+    @staticmethod
+    def _evidence_rules(ledger: list[dict[str, str]]) -> str:
+        if not ledger:
+            return (
+                "No evidence has been recorded. Do not add citations, measurements, "
+                "results or reference lists."
+            )
+        return (
+            "EVIDENCE (the only facts you may report):\n\n"
+            f"{render(ledger)}\n\n"
+            "Rules:\n"
+            "- After each factual sentence cite its evidence ID in square brackets, "
+            f"for example [{ledger[0]['id']}].\n"
+            "- Never write a number that is not in the evidence.\n"
+            "- Say what a paper did or found only if its text above says so, "
+            "reusing its key words. Cite it in the same sentence.\n"
+            "- Never say our results agree or compare with a paper.\n"
+            "- Never use [1] or (Author, Year), and do not write a reference list.\n"
+            "- If the evidence does not cover something, say it is not covered."
+        )
+
+    @staticmethod
+    async def _write_checked(
+        llm: LLMService,
+        prompt: str,
+        ledger: list[dict[str, str]],
+        given_text: str,
+    ) -> Verification:
+        """Draft, and give the model one chance to repair what fails the check."""
+        system_prompt = (
+            "You are an academic writer. Report only what the supplied material "
+            "supports, in clear formal prose."
+        )
+        draft = await llm.generate_text(prompt=prompt, system_prompt=system_prompt)
+        first = verify(draft, ledger, given_text)
+        if first.clean:
+            return first
+
+        problems = "\n".join(f"- {fault}" for fault in first.faults)
+        retry = await llm.generate_text(
+            prompt=f"{prompt}\n\nYour previous draft had these errors:\n{problems}\nWrite it again without them.",
+            system_prompt=system_prompt,
+        )
+        second = verify(retry, ledger, given_text)
+
+        better = second.text and len(second.faults) < len(first.faults)
+        return second if better else first
 
     # ------------------------------------------------------------------
     # Public API
@@ -150,7 +184,8 @@ class WritingAgent(BaseAgent):
         draft: str = str(request.input.get("draft", "")).strip()
 
         outline = self._extract_outline(request)
-        context_summary = self._extract_research_context_summary(request)[:3500]
+        context_summary = self._extract_research_context_summary(request)[:2000]
+        ledger = self._evidence(request)
 
         # Build prompt
         section_line = f"Target Section: {section}\n" if section else ""
@@ -194,16 +229,15 @@ class WritingAgent(BaseAgent):
                 "- Produce publication-quality scholarly prose.\n"
             )
 
+        prompt += "\n" + self._evidence_rules(ledger)
+        given_text = "\n".join(
+            str(request.input.get(key) or "")
+            for key in ("draft", "research_summary", "context_text", "content")
+        ) + f"\n{topic}"
+
         llm = self.llm_service or get_llm_service()
         try:
-            written_text = await llm.generate_text(
-                prompt=prompt,
-                system_prompt=(
-                    "You are a senior academic writer and domain expert producing "
-                    "high-quality, publication-ready research paper content. "
-                    "Write clearly, rigorously, and in formal academic style."
-                ),
-            )
+            checked = await self._write_checked(llm, prompt, ledger, given_text)
         except Exception as exc:
             logger.exception("WritingAgent LLM call failed", exc_info=exc)
             return AgentResponse(
@@ -212,6 +246,13 @@ class WritingAgent(BaseAgent):
                 status=ExecutionStatus.FAILED,
                 error=f"LLM writing generation failed: {exc}",
             )
+
+        warnings = check_warnings(checked)
+        if not ledger:
+            warnings.insert(0, "No evidence was recorded, so this draft cites nothing.")
+        written_text = compose_draft(
+            checked.text, checked.cited, ledger, checked.support, warnings
+        )
 
         sources = list(request.context.sources) if request.context else []
         evidence = list(request.context.documents) if request.context else []
@@ -222,12 +263,28 @@ class WritingAgent(BaseAgent):
             status=ExecutionStatus.COMPLETED,
             result={
                 "written_text": written_text,
+                # for export: the checked prose alone, and what its IDs refer to
+                "body": checked.text,
+                "references": [
+                    {k: v for k, v in entry.items() if k != "text"}
+                    for entry in ledger
+                    if entry["id"] in checked.cited
+                ],
                 "topic": topic,
                 "section": section,
                 "mode": mode,
                 "outline_used": bool(outline),
-                "context_used": bool(context_summary),
+                "context_used": bool(context_summary or ledger),
+                "verification": {
+                    "cited": checked.cited,
+                    "unknown_citations": checked.unknown_citations,
+                    "removed_sentences": checked.removed_sentences,
+                    "uncited_figures": checked.uncited_figures,
+                    "unsupported_claims": checked.unsupported_claims,
+                    "support": checked.support,
+                },
             },
+            warnings=warnings,
             evidence=evidence,
             sources=sources,
             confidence=0.88,
